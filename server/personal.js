@@ -23,7 +23,7 @@ import { activeBakeries, danishFlavours, cleanPhoto } from './rules.js';
 import { openSafetyCheck } from './days.js';
 import { pricingSnapshot } from '../src/domain/standards.js';
 import { discountsSnapshot, dayDiscountText } from '../src/domain/discounts.js';
-import { discountOrder, recordPromo, repriceDay, firstOrderEligible, loadPromo } from './discounts.js';
+import { discountOrder, recordPromo, repriceDay, firstOrderEligible, loadPromo, cancelDayDiscounts } from './discounts.js';
 import { LIBRARY_SETTINGS } from '../src/domain/library.js';
 import { menuSnapshot } from '../src/domain/menu.js';
 import { ACTIVE_AREAS, GLUTEN_FREE, areaFor } from '../src/domain/standards.js';
@@ -311,7 +311,7 @@ export function serializeOrders(orders) {
     const own = days.filter(d => d.order_id === o.id);
     return {
       id: o.id, createdAt: o.created_at, email: o.email || '', method: o.payment_method,
-      total: own.filter(d => !d.cancelled).reduce((t, d) => t + d.price, 0),
+      total: roundAed(own.filter(d => !d.cancelled).reduce((t, d) => t + d.price, 0)),
       paid: o.total, creditUsed: o.credit_used || 0, promoCode: o.promo_code || null,
       days: own.map(d => ({
         date: d.date, window: d.window, cfg: parse(d.cfg), price: d.price, address: parse(d.address),
@@ -563,13 +563,16 @@ personalRouter.post('/orders/:id/days/:date/cancel', requireUser, (req, res) => 
   const day = ownDay(order, req.params.date);
   if (!day.cancelled) {
     assertEditable(day.date, day.stage);
-    /* Only what has not been refunded already is paid back (e.g. after a bakery couldn't make it). */
-    const due = Math.max(0, roundAed(day.price - (day.refund || 0)));
+    /* Only what has not been refunded already is paid back (e.g. after a bakery couldn't make it), less what the
+       other mornings lose when their multi-day discount is re-calculated for one morning fewer. */
+    let clawback = 0;
     const back = tx(() => {
+      const eff = cancelDayDiscounts('personal', order.id, day.date);
+      const due = eff.refund; clawback = eff.clawback;
       db.prepare('UPDATE order_days SET cancelled = 1, refund = ?, safety_hold = 0 WHERE id = ?').run(roundAed((day.refund || 0) + due), day.id);
       return due > 0 ? payBack(order.id, req.userId, due, `cancelled ${day.date}`, day.date) : { card: 0, credit: 0 };
     });
-    logEvent(order.id, day.date, 'cancelled', `You cancelled this morning, ${paidBackText(back)}`);
+    logEvent(order.id, day.date, 'cancelled', `You cancelled this morning, ${paidBackText(back)}${clawback ? ` (AED ${clawback} less, as your other mornings now get a smaller multi-day discount)` : ''}`);
     notify(req.userId, `${order.id}:${day.date}`, 'refund', `Your ${prettyDate(day.date)} morning is cancelled. ${paidBackText(back)}.`);
   }
   res.json(serializeOrder(order));
@@ -643,7 +646,7 @@ personalRouter.get('/orders/:id/receipt', requireUser, (req, res) => {
   const vat = o.total - o.total / (1 + VAT_RATE);
   const refunded = o.days.filter(d => d.cancelled).reduce((t, d) => t + (d.refund || d.price), 0);
   const rows = o.days.map(d => `<tr><td>${esc(d.date)}</td><td>${esc(boxName(d.cfg))}, ${esc(sizeLabel(d.cfg.size))}${d.cfg.addons.length ? `<br><small>+ ${esc(extrasText(d.cfg.addons))}</small>` : ''}${d.cancelled ? '<br><small>Cancelled and refunded</small>' : ''}${parties.multiple && !d.cancelled ? `<br><small>Seller: ${esc(parties.sellerOf(d.date))}</small>` : ''}</td><td>${esc(windowLabel(d.window))}</td><td style="text-align:right">${d.cancelled ? '0.00' : d.discount ? `<s style="color:#8a7a6a">${money(d.gross)}</s><br>${money(d.price)}<br><small>${esc(dayDiscountText(d.discountLines))}</small>` : money(d.price)}</td></tr>`).join('');
-  const saved = o.days.filter(d => !d.cancelled).reduce((t, d) => t + (d.discount || 0), 0);
+  const saved = roundAed(o.days.filter(d => !d.cancelled).reduce((t, d) => t + (d.discount || 0), 0));
   res.type('html').send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Receipt ${esc(o.id)}</title>
 <style>body{font-family:Inter,Arial,sans-serif;color:#3B2D22;max-width:720px;margin:32px auto;padding:0 20px}h1{font-family:Georgia,serif;font-weight:400}table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px solid #EADCC1;padding:8px;text-align:left;vertical-align:top}.r{text-align:right}</style>
 <h1>Morning Box ${parties.taxReady ? 'Tax Invoice' : 'Receipt'}</h1>

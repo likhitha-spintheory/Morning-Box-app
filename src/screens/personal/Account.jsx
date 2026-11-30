@@ -1,4 +1,4 @@
-import { priceDay, dayDiscountText } from '../../domain/discounts.js';
+import { priceDay, dayDiscountText, cancelEffect, aed } from '../../domain/discounts.js';
 import { useEffect, useState } from 'react';
 import { get, post, put, patch, del, setToken, goToPayment, signIn } from '../../api.js';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -442,16 +442,16 @@ export function OrderDay() {
         </div>
         <div className="stack gap-4">
           <h1 className="h-display" style={{ fontSize: 38 }}>{heading}</h1>
-          {st !== 0 && st !== 1 && st !== 2 && <span className="help" style={{ fontSize: 17 }}>{st === 3 ? `${day.address.handover === 'door' ? 'At your door' : 'At reception'}, ${day.address.building}` : `Refund of AED ${refund} to your original payment method`}</span>}
+          {st !== 0 && st !== 1 && st !== 2 && <span className="help" style={{ fontSize: 17 }}>{st === 3 ? `${day.address.handover === 'door' ? 'At your door' : 'At reception'}, ${day.address.building}` : `Refund of AED ${aed(refund)} to your original payment method`}</span>}
         </div>
 
         {day.problem && (
           <div className="banner-warn" role="alert">
             <Icon name="alert" size={18} stroke={2} color="var(--warn)" style={{ flex: 'none' }} />
-            <span>{day.problem === 'Not Fulfilled' ? 'We’re sorry, we couldn’t prepare this breakfast.' : 'We couldn’t hand over your breakfast. Our team will contact you.'}{day.recoveryRefund ? ` AED ${day.recoveryRefund} is being refunded to your original payment method.` : ''}</span>
+            <span>{day.problem === 'Not Fulfilled' ? 'We’re sorry, we couldn’t prepare this breakfast.' : 'We couldn’t hand over your breakfast. Our team will contact you.'}{day.recoveryRefund ? ` AED ${aed(day.recoveryRefund)} is being refunded to your original payment method.` : ''}</span>
           </div>
         )}
-        {!day.problem && day.recoveryRefund > 0 && <div className="note"><Icon name="card" size={20} stroke={1.6} style={{ flex: 'none' }} /><span>AED {day.recoveryRefund} refunded to your original payment method.</span></div>}
+        {!day.problem && day.recoveryRefund > 0 && <div className="note"><Icon name="card" size={20} stroke={1.6} style={{ flex: 'none' }} /><span>AED {aed(day.recoveryRefund)} refunded to your original payment method.</span></div>}
         {day.safetyReview && (
           <div className="banner-warn" role="alert">
             <Icon name="shield" size={18} stroke={2} color="var(--warn)" style={{ flex: 'none' }} />
@@ -486,7 +486,7 @@ export function OrderDay() {
 
         <section className="card stack gap-10" style={{ padding: 20 }}>
           <div className="row"><span className="strong" style={{ fontSize: 17 }}>{boxName(day.cfg)}, {canChooseSize(day.cfg) ? sizeLabel(day.cfg.size) : 'Standard'}</span><Money value={price.total} /></div>
-          {day.discount > 0 && !day.cancelled && <span className="xs" style={{ color: 'var(--ok)' }}>{dayDiscountText(day.discountLines)}: you saved AED {day.discount} (was AED {day.gross})</span>}
+          {day.discount > 0 && !day.cancelled && <span className="xs" style={{ color: 'var(--ok)' }}>{dayDiscountText(day.discountLines)}: you saved AED {aed(day.discount)} (was AED {aed(day.gross)})</span>}
           <span className="help" style={{ fontSize: 15 }}>{day.cfg.components.map(componentName).join(', ')}{day.cfg.addons.length ? ` + ${extrasText(day.cfg.addons)}` : ''}</span>
           {containsAllergens(day.cfg).length > 0 && <span className="xs">Contains: {containsAllergens(day.cfg).join(', ')} <InfoTip label="About allergens">Prepared in a kitchen that handles other allergens, so traces can’t be ruled out. <Link to="/legal/allergens" className="link" style={{ color: 'inherit' }}>Allergen information</Link></InfoTip></span>}
         </section>
@@ -572,6 +572,8 @@ export function EditMorning() {
   const noSafe = !draft.cfg;
   /* The morning keeps the discounts it was ordered with (src/domain/discounts.js). */
   const price = noSafe ? { total: 0 } : priceDay(day.discountBasis, dayPrice(draft.cfg, state.profile).total);
+  /* Cancelling re-calculates the multi-day discount of the other mornings; the refund is reduced by what they lose. */
+  const cancelFx = cancelEffect('personal', order.days.map(d => ({ date: d.date, gross: d.gross, boxes: 1, basis: d.discountBasis, total: d.price, discount: d.discount, refund: d.refund || 0, cancelled: d.cancelled })), date);
   const groups = addonGroups(state.profile);
   const pastry = groups.find(g => g.id === 'pastry');
   const bread = groups.find(g => g.id === 'bread');
@@ -763,7 +765,7 @@ export function EditMorning() {
             <input id="ed-n" className="input" maxLength={200} value={draft.address.notes || ''} onChange={e => setAddr('notes', e.target.value)} /></div>
         </section>}
 
-        {!noSafe && price.total !== day.price && <p className="help" style={{ fontSize: 15, margin: 0 }}>Was AED {day.price}. We’ll charge or refund the difference.{price.discount > 0 ? ` Your discount still applies (${dayDiscountText(price.lines)}).` : ''}</p>}
+        {!noSafe && price.total !== day.price && <p className="help" style={{ fontSize: 15, margin: 0 }}>Was AED {aed(day.price)}. We’ll charge or refund the difference.{price.discount > 0 ? ` Your discount still applies (${dayDiscountText(price.lines)}).` : ''}</p>}
 
         <section className="stack gap-10" style={{ marginTop: 4 }}>
           {!confirmCancel ? (
@@ -771,7 +773,9 @@ export function EditMorning() {
           ) : (
             <div className="card stack gap-12" role="alertdialog" aria-labelledby="cc">
               <strong id="cc" style={{ fontSize: 18 }}>Cancel {dateInfo(date).label}?</strong>
-              <span className="help" style={{ fontSize: 15.5 }}>You’ll get a full refund of AED {day.price}.</span>
+              <span className="help" style={{ fontSize: 15.5 }}>{cancelFx.clawback > 0
+                ? `You’ll get a refund of AED ${aed(cancelFx.refund)}. With one morning fewer, your other mornings get a smaller multi-day discount, so AED ${aed(cancelFx.clawback)} comes off the refund.`
+                : `You’ll get a full refund of AED ${aed(cancelFx.refund)}.`}</span>
               <div className="grid-2"><button className="btn-secondary" onClick={() => setConfirmCancel(false)}>Keep it</button><button className="btn-danger" disabled={busy} onClick={cancel}>Yes, cancel</button></div>
             </div>
           )}
@@ -779,7 +783,7 @@ export function EditMorning() {
         <ErrorBanner>{error}</ErrorBanner>
       </main>
       <Footer sheet compact>
-        {!noSafe && <span className="price-sum"><span className="sm">This morning</span><span className="total">AED {price.total}</span></span>}
+        {!noSafe && <span className="price-sum"><span className="sm">This morning</span><span className="total">AED {aed(price.total)}</span></span>}
         <button className="btn" disabled={busy || noSafe} onClick={save}>{busy ? 'Saving…' : 'Save changes'}</button>
       </Footer>
     </Screen>

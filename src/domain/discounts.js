@@ -15,7 +15,9 @@
 
    The admin settings below are the defaults; applyDiscounts() replaces them with the saved ones.
    Each ordered day keeps a "basis" (what it qualified for when ordered), so a later edit of that day
-   re-prices it with the same discounts. */
+   re-prices it with the same discounts. Cancelling some days re-calculates the multi-day discount of the
+   days left (cancelEffect) and the refund is reduced by what those days lose (client decision, 30 Nov 2026).
+   Amounts are in AED with two decimals. */
 
 export const DISCOUNTS = {
   firstOrder: { enabled: true, pct: 0.5, personal: true, business: true },
@@ -26,8 +28,15 @@ export const DISCOUNTS = {
   volume: {
     enabled: true, business: true,
     tiers: [{ min: 100, pct: 0.2 }, { min: 50, pct: 0.15 }, { min: 25, pct: 0.1 }, { min: 10, pct: 0.05 }]
-  }
+  },
+  /* Promo codes as a whole; each code can also be switched on or off. */
+  promo: { enabled: true }
 };
+
+/** AED with two decimals (fils), without floating-point dust. */
+export const round2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+/** "46" or "19.50" for display. */
+export const aed = n => { const r = round2(n); return Number.isInteger(r) ? r.toLocaleString('en-AE') : r.toLocaleString('en-AE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
 
 const clone = v => JSON.parse(JSON.stringify(v));
 export const DEFAULT_DISCOUNTS = clone(DISCOUNTS);
@@ -43,6 +52,7 @@ export function applyDiscounts(d) {
   if (!d || typeof d !== 'object') return;
   const bool = (v, f) => (typeof v === 'boolean' ? v : f);
   const f = d.firstOrder || {}, m = d.multiDay || {}, v = d.volume || {};
+  DISCOUNTS.promo.enabled = bool(d.promo?.enabled, DISCOUNTS.promo.enabled);
   Object.assign(DISCOUNTS.firstOrder, {
     enabled: bool(f.enabled, DISCOUNTS.firstOrder.enabled),
     pct: Number.isFinite(f.pct) && f.pct > 0 && f.pct <= 1 ? f.pct : DISCOUNTS.firstOrder.pct,
@@ -76,7 +86,7 @@ const pctText = p => `${Math.round(p * 1000) / 10}%`;
  * Returns { gross, discount, total, lines: [{ kind, label, pct?, amount }] } in whole dirhams.
  */
 export function priceDay(basis, gross, { kind = 'personal', boxes = 1 } = {}) {
-  const g = Math.max(0, Math.round(gross));
+  const g = Math.max(0, round2(gross));
   const b = basis || {};
   const lines = [];
   let left = g;
@@ -84,16 +94,16 @@ export function priceDay(basis, gross, { kind = 'personal', boxes = 1 } = {}) {
     const cands = [['first', b.first || 0], ['multi', b.multi || 0], ['volume', volumePct(kind, boxes)]].filter(c => c[1] > 0);
     const best = cands.sort((x, y) => y[1] - x[1])[0];
     if (best) {
-      const amount = Math.min(left, Math.round(g * best[1]));
-      if (amount > 0) { lines.push({ kind: best[0], label: LABELS[best[0]], pct: best[1], amount }); left -= amount; }
+      const amount = Math.min(left, round2(g * best[1]));
+      if (amount > 0) { lines.push({ kind: best[0], label: LABELS[best[0]], pct: best[1], amount }); left = round2(left - amount); }
     }
   }
   const p = b.promo;
   if (p) {
-    const amount = Math.min(left, p.type === 'percent' ? Math.round(left * p.value) : Math.round(b.promoFixed || 0));
-    if (amount > 0) { lines.push({ kind: 'promo', label: `${LABELS.promo} ${p.code}`, pct: p.type === 'percent' ? p.value : undefined, amount }); left -= amount; }
+    const amount = Math.min(left, p.type === 'percent' ? round2(left * p.value) : round2(b.promoFixed || 0));
+    if (amount > 0) { lines.push({ kind: 'promo', label: `${LABELS.promo} ${p.code}`, pct: p.type === 'percent' ? p.value : undefined, amount }); left = round2(left - amount); }
   }
-  return { gross: g, discount: g - left, total: left, lines };
+  return { gross: g, discount: round2(g - left), total: left, lines };
 }
 
 /** The basis for every day of a new order, sorted by date. days: [{ date, gross, boxes }]. */
@@ -107,22 +117,22 @@ function bases(kind, days, firstEligible, promo, auto) {
 /** Spread a fixed AED promo over the days in date order, after their automatic discounts.
     `maxDiscount` caps a percentage promo for the whole order the same way. */
 function spreadFixed(list, days, kind, amount) {
-  let rest = Math.round(amount);
+  let rest = round2(amount);
   for (const x of list) {
     const d = days.find(y => y.date === x.date);
     const before = priceDay({ ...x.basis, promo: null }, d.gross, { kind, boxes: d.boxes }).total;
     const take = Math.min(before, rest);
-    x.basis.promoFixed = take; rest -= take;
+    x.basis.promoFixed = take; rest = round2(rest - take);
   }
 }
 
 /** Percentage promo with an order cap: turn it into a fixed amount equal to the capped saving. */
 function capPercent(list, days, kind, promo) {
-  const uncapped = list.reduce((t, x) => {
+  const uncapped = round2(list.reduce((t, x) => {
     const d = days.find(y => y.date === x.date);
     const r = priceDay(x.basis, d.gross, { kind, boxes: d.boxes });
     return t + (r.lines.find(l => l.kind === 'promo')?.amount || 0);
-  }, 0);
+  }, 0));
   if (!(promo.maxDiscount > 0) || uncapped <= promo.maxDiscount) return;
   list.forEach(x => { x.basis.promo = { ...promo, type: 'fixed', value: promo.maxDiscount }; });
   spreadFixed(list, days, kind, promo.maxDiscount);
@@ -136,7 +146,8 @@ function build(kind, days, firstEligible, promo, auto) {
     const d = days.find(y => y.date === x.date);
     return { date: x.date, basis: x.basis, ...priceDay(x.basis, d.gross, { kind, boxes: d.boxes }) };
   });
-  return { days: priced, gross: priced.reduce((t, d) => t + d.gross, 0), discount: priced.reduce((t, d) => t + d.discount, 0), total: priced.reduce((t, d) => t + d.total, 0) };
+  const sum = k => round2(priced.reduce((t, d) => t + d[k], 0));
+  return { days: priced, gross: sum('gross'), discount: sum('discount'), total: sum('total') };
 }
 
 /**
@@ -147,7 +158,7 @@ function build(kind, days, firstEligible, promo, auto) {
  */
 export function priceOrder(kind, days, { firstEligible = false, promo = null } = {}) {
   const autoOnly = build(kind, days, firstEligible, null, true);
-  if (!promo) return { ...autoOnly, promo: null };
+  if (!promo || !DISCOUNTS.promo.enabled) return { ...autoOnly, promo: null };
   if (promo.minOrder > 0 && autoOnly.gross < promo.minOrder) return { ...autoOnly, promo: { applied: false, code: promo.code, reason: `This code needs an order of at least AED ${promo.minOrder}.` } };
   if (promo.combinable) {
     const r = build(kind, days, firstEligible, promo, true);
@@ -164,7 +175,7 @@ export function discountSummary(days) {
   for (const d of days) for (const l of d.lines || []) {
     const key = l.kind === 'promo' ? l.label : l.kind;
     const cur = by.get(key) || { kind: l.kind, label: l.label, amount: 0, pcts: new Set() };
-    cur.amount += l.amount; cur.pcts.add(l.pct);
+    cur.amount = round2(cur.amount + l.amount); cur.pcts.add(l.pct);
     by.set(key, cur);
   }
   const order = ['first', 'multi', 'volume', 'promo'];
@@ -175,3 +186,53 @@ export function discountSummary(days) {
 /** One line for a day: "First-order discount 50%" etc. */
 export const dayDiscountText = lines => (lines || []).map(l => `${l.label}${l.pct ? ` ${pctText(l.pct)}` : ''}`).join(' + ');
 export { pctText };
+
+/**
+ * Partial cancellation (client decision, 30 Nov 2026): the multi-day discount of the days left is
+ * re-calculated for their new number, and the refund of the cancelled day is reduced by what they lose.
+ * days: every day of the order, [{ date, gross, boxes, basis, total, discount, refund, cancelled }]
+ * (total = what the day costs now). Returns { refund, clawback, changes: [{ date, total, discount, lines, basis }] }.
+ * Days already refunded keep their price. The clawback never exceeds the cancelled day's refund
+ * (nothing is charged on a cancellation); when it would, each day's increase is scaled down.
+ */
+export function cancelEffect(kind, days, date) {
+  const day = days.find(d => d.date === date);
+  const due = round2(Math.max(0, (day?.total || 0) - (day?.refund || 0)));
+  const left = days.filter(d => d.date !== date && !d.cancelled);
+  const rate = multiDayPct(kind, left.length);
+  const raised = left.filter(d => d.basis && d.basis.auto !== false && (d.basis.multi || 0) > rate && !(d.refund > 0)).map(d => {
+    const basis = { ...d.basis, multi: Math.min(d.basis.multi || 0, rate) };
+    const r = priceDay(basis, d.gross, { kind, boxes: d.boxes });
+    return { date: d.date, basis, before: d.total, ...r, up: round2(r.total - d.total) };
+  }).filter(x => x.up > 0);
+  const wanted = round2(raised.reduce((t, x) => t + x.up, 0));
+  if (!wanted) return { refund: due, clawback: 0, changes: [] };
+  const scale = wanted > due ? due / wanted : 1;
+  let taken = 0;
+  const changes = raised.map((x, i) => {
+    const up = i === raised.length - 1 ? round2(Math.min(due, wanted) - taken) : round2(x.up * scale);
+    taken = round2(taken + up);
+    if (scale === 1) return { date: x.date, total: x.total, discount: x.discount, lines: x.lines, basis: x.basis };
+    /* Only part of the loss can come off this refund: the day keeps the rest of its discount. */
+    const total = round2(x.before + up), discount = round2(x.gross - total);
+    const lines = discount > 0 ? [{ kind: 'multi', label: LABELS.multi, amount: discount }] : [];
+    return { date: x.date, total, discount, lines, basis: x.basis };
+  });
+  return { refund: round2(due - taken), clawback: taken, changes };
+}
+
+/** Cancelling several days one after another (e.g. "Cancel whole order"): the total refund. */
+export function cancelManyEffect(kind, days, dates) {
+  let cur = days.map(d => ({ ...d }));
+  let refund = 0, clawback = 0;
+  for (const date of dates) {
+    const e = cancelEffect(kind, cur, date);
+    refund = round2(refund + e.refund); clawback = round2(clawback + e.clawback);
+    cur = cur.map(d => {
+      if (d.date === date) return { ...d, cancelled: true, refund: round2((d.refund || 0) + e.refund) };
+      const c = e.changes.find(x => x.date === d.date);
+      return c ? { ...d, total: c.total, discount: c.discount, basis: c.basis } : d;
+    });
+  }
+  return { refund, clawback };
+}

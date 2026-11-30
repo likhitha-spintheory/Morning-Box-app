@@ -9,7 +9,7 @@ import {
 } from '../../domain/app.js';
 import { useOrder, Loading, usePruneExpired } from '../../state/orders.jsx';
 import { PRICING, areaFor } from '../../domain/standards.js';
-import { priceOrder } from '../../domain/discounts.js';
+import { priceOrder, aed, round2 } from '../../domain/discounts.js';
 import { DiscountLines, Savings, PromoField } from '../../components/Discounts.jsx';
 import { CONSENT } from '../../legal/documents.js';
 import { placeProblem } from '../../domain/places.js';
@@ -239,7 +239,7 @@ export function SignIn() {
         )}
         {planned.length > 0 && (
           <div className="panel row" style={{ flexDirection: 'row', padding: '16px 20px', borderRadius: 999 }}>
-            <span style={{ fontSize: 16 }}><b>Your plan:</b> {planned.length} morning{planned.length > 1 ? 's' : ''}, AED {total}</span>
+            <span style={{ fontSize: 16 }}><b>Your plan:</b> {planned.length} morning{planned.length > 1 ? 's' : ''}, AED {aed(total)}</span>
             <Icon name="check" size={20} stroke={1.8} />
           </div>
         )}
@@ -474,7 +474,7 @@ export function ReviewPay() {
   const gross = priced.gross;
   const total = priced.total;
   const payTotal = serverTotal ?? total;
-  const creditUsed = Math.min(credit, payTotal);
+  const creditUsed = round2(Math.min(credit, payTotal));
   const oneAddress = dl.sameForAll || dates.length === 1;
   const emailBad = !!email.trim() && !emailValid(email);
 
@@ -552,20 +552,20 @@ export function ReviewPay() {
                   <span className="help" style={{ fontSize: 15 }}>{meta}</span>
                 </span>
                 <span className="stack" style={{ alignItems: 'flex-end', gap: 0, flex: 'none' }}>
-                  {prices[k].discount > 0 && <s className="xs" style={{ color: 'var(--text-3)' }}>AED {prices[k].gross}</s>}
-                  <span className="money" style={{ fontSize: 17 }}>AED {prices[k].total}</span>
+                  {prices[k].discount > 0 && <s className="xs" style={{ color: 'var(--text-3)' }}>AED {aed(prices[k].gross)}</s>}
+                  <span className="money" style={{ fontSize: 17 }}>AED {aed(prices[k].total)}</span>
                 </span>
               </div>
             );
           })}
         </section>
         <section className="card stack gap-12" style={{ padding: 20 }}>
-          <div className="sr"><span className="help">Breakfasts &amp; extras</span><span>AED {gross}</span></div>
+          <div className="sr"><span className="help">Breakfasts &amp; extras</span><span>AED {aed(gross)}</span></div>
           <DiscountLines days={priced.days} />
           <div className="sr"><span className="help">Delivery</span><span>Included</span></div>
-          {creditUsed > 0 && <div className="sr"><span className="help">Morning Box credit</span><span>− AED {creditUsed}</span></div>}
+          {creditUsed > 0 && <div className="sr"><span className="help">Morning Box credit</span><span>− AED {aed(creditUsed)}</span></div>}
           <hr className="divider" />
-          <div className="sr" style={{ fontSize: 22, fontWeight: 700 }}><span>Total</span><span>AED {payTotal - creditUsed}</span></div>
+          <div className="sr" style={{ fontSize: 22, fontWeight: 700 }}><span>Total</span><span>AED {aed(payTotal - creditUsed)}</span></div>
           <Savings amount={priced.discount} />
           <PromoField kind="personal" promo={promo} onChange={p => { setPromo(p); setServerTotal(null); }} result={priced.promo} />
           {PRICING.indicative && <span className="xs">Prices are indicative during our pilot.</span>}
@@ -596,7 +596,7 @@ export function ReviewPay() {
         <ErrorBanner>{error}</ErrorBanner>
       </main>
       <Footer sheet>
-        <button className="btn" onClick={pay} disabled={paying}><Icon name="lock" size={20} stroke={1.8} />{paying ? 'Processing…' : `Pay AED ${payTotal - creditUsed}`}</button>
+        <button className="btn" onClick={pay} disabled={paying}><Icon name="lock" size={20} stroke={1.8} />{paying ? 'Processing…' : `Pay AED ${aed(payTotal - creditUsed)}`}</button>
       </Footer>
     </Screen>
   );

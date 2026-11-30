@@ -79,7 +79,8 @@ function validateDiscounts(d) {
   return {
     firstOrder: { enabled: !!f.enabled, pct: Math.round(f.pct * 10000) / 10000, personal: !!f.personal, business: !!f.business },
     multiDay: { enabled: !!m.enabled, personal: !!m.personal, business: !!m.business, tiers: validTiers(m.tiers, 'multi-day') },
-    volume: { enabled: !!v.enabled, business: true, tiers: validTiers(v.tiers, 'volume') }
+    volume: { enabled: !!v.enabled, business: true, tiers: validTiers(v.tiers, 'volume') },
+    promo: { enabled: d.promo?.enabled !== false }
   };
 }
 export const getDiscounts = () => discountsSnapshot();

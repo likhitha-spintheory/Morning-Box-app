@@ -4,7 +4,7 @@
 import { db, tx } from './db.js';
 import { ApiError, bad } from './rules.js';
 import { dubaiTodayIso } from '../src/domain/standards.js';
-import { priceOrder, priceDay } from '../src/domain/discounts.js';
+import { priceOrder, priceDay, cancelEffect, DISCOUNTS, round2 } from '../src/domain/discounts.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS promo_codes (
@@ -62,6 +62,7 @@ const asPromo = r => ({ code: r.code, type: r.type, value: r.value, combinable: 
 export function loadPromo(code, { userId, kind }) {
   const r = row(code);
   const no = msg => bad('promo_invalid', msg);
+  if (!DISCOUNTS.promo.enabled) throw no('Promo codes aren’t available right now.');
   if (!r || !r.active) throw no('That code isn’t valid. Check the spelling and try again.');
   const today = dubaiTodayIso();
   if (r.valid_from && today < r.valid_from) throw no('That code isn’t active yet.');
@@ -94,6 +95,41 @@ export function recordPromo(priced, { userId, kind, orderId }) {
   if (liveUses(r.code, userId) >= (r.max_per_customer || 1)) throw new ApiError(409, 'promo_used_up', 'You’ve already used that code. Your payment is being refunded. Please order again.');
   const amount = priced.days.reduce((t, d) => t + (d.lines.find(l => l.kind === 'promo')?.amount || 0), 0);
   db.prepare('INSERT INTO promo_redemptions (code, user_id, order_kind, order_id, amount) VALUES (?, ?, ?, ?, ?)').run(r.code, userId, kind, orderId, amount);
+}
+
+/**
+ * Cancelling one day of an order (call inside the cancellation's transaction): the days left get the
+ * multi-day discount for their new number and the cancelled day's refund is reduced by what they lose.
+ * Returns { refund, clawback } — `refund` is what to pay back for the cancelled day.
+ */
+export function cancelDayDiscounts(kind, orderId, date) {
+  const t = kind === 'business' ? 'business_days' : 'order_days';
+  const price = kind === 'business' ? 'total' : 'price';
+  const rows = db.prepare(`SELECT * FROM ${t} WHERE order_id = ?`).all(orderId);
+  const days = rows.map(d => ({ id: d.id, date: d.date, gross: d.gross ?? d[price], boxes: kind === 'business' ? d.people : 1,
+    basis: d.discount_basis ? JSON.parse(d.discount_basis) : null, total: d[price], discount: d.discount || 0, refund: d.refund || 0, cancelled: !!d.cancelled }));
+  const eff = cancelEffect(kind, days, date);
+  const upd = db.prepare(`UPDATE ${t} SET ${price} = ?, discount = ?, discount_lines = ?, discount_basis = ? WHERE id = ?`);
+  for (const c of eff.changes) upd.run(c.total, c.discount, JSON.stringify(c.lines), JSON.stringify(c.basis), days.find(d => d.date === c.date).id);
+  return { refund: eff.refund, clawback: eff.clawback };
+}
+
+/* ---------- Discounts given (Admin → Discounts) ---------- */
+/** What the discounts cost: by kind, on days still on (not cancelled), all time and for the last 30 days. */
+export function discountSpend() {
+  const out = { all: { total: 0, first: 0, multi: 0, volume: 0, promo: 0 }, last30: { total: 0, first: 0, multi: 0, volume: 0, promo: 0 } };
+  const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  const add = (rows, legacyKind) => rows.forEach(r => {
+    const lines = r.discount_lines ? JSON.parse(r.discount_lines) : (r.discount ? [{ kind: legacyKind, amount: r.discount }] : []);
+    for (const l of lines) for (const bucket of r.date >= since ? [out.all, out.last30] : [out.all]) {
+      bucket[l.kind] = round2((bucket[l.kind] || 0) + l.amount); bucket.total = round2(bucket.total + l.amount);
+    }
+  });
+  add(db.prepare('SELECT date, discount, discount_lines FROM order_days WHERE cancelled = 0 AND discount > 0').all(), 'multi');
+  add(db.prepare('SELECT date, discount, discount_lines FROM business_days WHERE cancelled = 0 AND discount > 0').all(), 'volume');
+  out.orders = db.prepare('SELECT COUNT(DISTINCT order_id) AS n FROM order_days WHERE cancelled = 0 AND discount > 0').get().n
+    + db.prepare('SELECT COUNT(DISTINCT order_id) AS n FROM business_days WHERE cancelled = 0 AND discount > 0').get().n;
+  return out;
 }
 
 /** Re-price one existing day after an edit, with the discounts it was ordered with. */

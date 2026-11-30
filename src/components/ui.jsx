@@ -1,3 +1,4 @@
+import { aed } from '../domain/discounts.js';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { get } from '../api.js';
@@ -187,7 +188,7 @@ export function Switch({ checked, onChange, label }) {
 }
 
 export function Money({ value, className = '' }) {
-  return <span className={`money ${className}`}>AED {Math.round(value).toLocaleString('en-AE')}</span>;
+  return <span className={`money ${className}`}>AED {aed(value)}</span>;
 }
 
 export function Footer({ children, split, sheet, compact }) {

@@ -394,6 +394,6 @@ export function priceBusinessDay(lines, specials) {
   const pct = volumeDiscount(boxes);
   /* Whole dirhams, and the invoice always adds up: total = gross − discount. */
   const g = Math.round(gross);
-  const discount = Math.round(g * pct);
-  return { boxes, gross: g, discountPct: pct, discount, total: g - discount };
+  const discount = Math.round(g * pct * 100) / 100;   // two decimals (client decision, 30 Nov 2026)
+  return { boxes, gross: g, discountPct: pct, discount, total: Math.round((g - discount) * 100) / 100 };
 }

@@ -3,20 +3,20 @@
 import { useState } from 'react';
 import { post } from '../api.js';
 import { Icon } from './ui.jsx';
-import { discountSummary } from '../domain/discounts.js';
+import { discountSummary, aed, DISCOUNTS } from '../domain/discounts.js';
 
 /** Green "− AED" lines for each kind of discount in the order, then nothing if there are none. */
 export function DiscountLines({ days }) {
   const lines = discountSummary(days);
   return lines.map(l => (
-    <div key={l.label} className="sr" style={{ color: 'var(--ok)' }}><span>{l.label}</span><span className="money">− AED {l.amount}</span></div>
+    <div key={l.label} className="sr" style={{ color: 'var(--ok)' }}><span>{l.label}</span><span className="money">− AED {aed(l.amount)}</span></div>
   ));
 }
 
 /** "You save AED X" under the total, when the order has any discount. */
 export function Savings({ amount }) {
   if (!(amount > 0)) return null;
-  return <span className="xs" style={{ color: 'var(--ok)', fontWeight: 600 }}>You save AED {amount} on this order.</span>;
+  return <span className="xs" style={{ color: 'var(--ok)', fontWeight: 600 }}>You save AED {aed(amount)} on this order.</span>;
 }
 
 /**
@@ -49,6 +49,7 @@ export function PromoField({ kind, promo, onChange, result }) {
       </div>
     );
   }
+  if (!DISCOUNTS.promo.enabled) return null;   // promo codes switched off in Admin
   if (!open) return <button type="button" className="link" style={{ alignSelf: 'flex-start', padding: '6px 0' }} onClick={() => setOpen(true)}>Have a promo code?</button>;
   return (
     <div className="field">

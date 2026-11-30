@@ -72,6 +72,26 @@ function PromoForm({ initial, editing, busy, onSave, onCancel }) {
   );
 }
 
+/** Discount expenditure: what discounts have cost, by type, on days that weren't cancelled. */
+function Spend({ spend }) {
+  const money = n => `AED ${(Math.round(n * 100) / 100).toLocaleString('en-AE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const rows = [['first', 'First-order'], ['multi', 'Multi-day'], ['volume', 'Business volume'], ['promo', 'Promo codes']];
+  return (
+    <div className="card stack gap-12" style={{ padding: 18 }}>
+      <h2 className="h3">Discounts given</h2>
+      <div className="grid-2">
+        <div className="stack gap-4"><span className="xs">All time</span><span className="serif" style={{ fontSize: 30 }}>{money(spend.all.total)}</span></div>
+        <div className="stack gap-4"><span className="xs">Last 30 days</span><span className="serif" style={{ fontSize: 30 }}>{money(spend.last30.total)}</span></div>
+      </div>
+      <table className="ops-table">
+        <thead><tr><th>Discount</th><th>All time</th><th>Last 30 days</th></tr></thead>
+        <tbody>{rows.map(([k, label]) => <tr key={k}><td>{label}</td><td>{money(spend.all[k] || 0)}</td><td>{money(spend.last30[k] || 0)}</td></tr>)}</tbody>
+      </table>
+      <span className="xs">{spend.orders} order{spend.orders === 1 ? '' : 's'} with a discount. Cancelled days are not counted. Reports show discounts per delivery date.</span>
+    </div>
+  );
+}
+
 export function Discounts({ data, act, busy }) {
   const [d, setD] = useState(() => structuredClone(data.discounts));
   useEffect(() => setD(structuredClone(data.discounts)), [data]);
@@ -80,7 +100,8 @@ export function Discounts({ data, act, busy }) {
   const save = () => act('PUT', '/admin/discounts', {
     firstOrder: { ...d.firstOrder, pct: Number(d.firstOrder.pctText ?? pct(d.firstOrder.pct)) / 100 },
     multiDay: { ...d.multiDay, tiers: cleanTiers(d.multiDay.tiers) },
-    volume: { ...d.volume, tiers: cleanTiers(d.volume.tiers) }
+    volume: { ...d.volume, tiers: cleanTiers(d.volume.tiers) },
+    promo: { enabled: d.promo?.enabled !== false }
   });
   const savePromo = async body => {
     const ok = form.editing ? await act('PUT', `/admin/promos/${encodeURIComponent(body.code)}`, body) : await act('POST', '/admin/promos', body);
@@ -89,6 +110,7 @@ export function Discounts({ data, act, busy }) {
   const edit = p => setForm({ editing: true, initial: { ...EMPTY, ...p, valueText: String(p.type === 'percent' ? pct(p.value) : p.value), maxUses: p.maxUses ?? '', minOrder: p.minOrder ?? '', maxDiscount: p.maxDiscount ?? '', maxPerCustomer: String(p.maxPerCustomer) } });
   return (
     <section className="stack gap-16">
+      {data.spend && <Spend spend={data.spend} />}
       <div className="note"><span>Each delivery day gets only the <b>highest</b> automatic discount it qualifies for; percentages are never added together. Discounts apply to breakfast charges only (delivery is not discounted). Changes apply to new orders straight away; orders already placed keep their discounts.</span></div>
 
       <div className="card stack gap-12" style={{ padding: 18 }}>
@@ -117,6 +139,11 @@ export function Discounts({ data, act, busy }) {
         <div className="row"><h2 className="h3">Business volume discount</h2><Check checked={d.volume.enabled} onChange={v => up('volume', 'enabled', v)}>On</Check></div>
         <span className="xs">Group &amp; Business only, by the number of breakfasts on each delivery day.</span>
         <Tiers tiers={d.volume.tiers} unit="breakfasts" onChange={t => up('volume', 'tiers', t)} />
+      </div>
+
+      <div className="card stack gap-12" style={{ padding: 18 }}>
+        <div className="row"><h2 className="h3">Promo codes</h2><Check checked={d.promo?.enabled !== false} onChange={v => setD(x => ({ ...x, promo: { enabled: v } }))}>On</Check></div>
+        <span className="xs">Switches every promo code on or off at once. While off, customers don’t see the promo code field. Each code can also be switched off on its own below.</span>
       </div>
 
       <div className="row" style={{ gap: 12, justifyContent: 'flex-start' }}>

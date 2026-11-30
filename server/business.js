@@ -14,7 +14,7 @@ import { recipeById, describe } from '../src/domain/recipes.js';
 
 import { assertAllocatable, businessUnits, reallocateProvisional, isFinal } from './allocation.js';
 import { dubaiTodayIso, PRICING } from '../src/domain/standards.js';
-import { discountOrder, recordPromo, repriceDay } from './discounts.js';
+import { discountOrder, recordPromo, repriceDay, cancelDayDiscounts } from './discounts.js';
 import { dayDiscountText } from '../src/domain/discounts.js';
 const { raiseException } = rules;
 const { ApiError, bad, assertOrderable, assertEditable, assertCapacity, buildBusinessDay, validateBusinessDelivery, emailOk, plain, isIsoDate } = rules;
@@ -64,7 +64,7 @@ function serialize(o) {
     id: o.id, createdAt: o.created_at, company: parse(o.invoice)?.orderType === 'family' ? '' : o.company, email: o.email,
     orderType: parse(o.invoice)?.orderType || (o.company ? 'business' : null),
     contact: { name: contact.contact, mobile: contact.mobile }, invoice: parse(o.invoice), mode: parse(o.invoice)?.mode || 'mix',
-    total: days.filter(d => !d.cancelled).reduce((t, d) => t + d.total, 0), paid: o.total, promoCode: o.promo_code || null,
+    total: Math.round(days.filter(d => !d.cancelled).reduce((t, d) => t + d.total, 0) * 100) / 100, paid: o.total, promoCode: o.promo_code || null,
     days: days.map(d => ({
       date: d.date, people: d.people, lines: parse(d.lines), specials: parse(d.specials), window: d.window,
       delivery: parse(d.delivery), cancelled: !!d.cancelled, total: d.total, gross: d.gross, discount: d.discount,
@@ -143,7 +143,7 @@ function prepareBusinessOrder(userId, body) {
     const p = priced.days.find(x => x.date === b.date);
     Object.assign(b, { discount: p.discount, total: p.total, basis: p.basis, discountLines: p.lines });
   });
-  const total = built.reduce((t, b) => t + b.total, 0);
+  const total = Math.round(built.reduce((t, b) => t + b.total, 0) * 100) / 100;
   if (body.expectedTotal !== undefined && Number(body.expectedTotal) !== total) {
     throw new ApiError(409, 'price_changed', `Your total is now AED ${total}. Please check it and pay again.`, { total });
   }
@@ -285,13 +285,16 @@ businessRouter.post('/orders/:id/days/:date/issue', (req, res) => {
 function cancelDay(userId, o, d) {
   if (d.cancelled) return null;
   assertEditable(d.date, d.stage);
-  /* Only what has not been refunded already is paid back (e.g. after a pro-rata refund), to the card. */
-  const due = Math.max(0, Math.round((d.total - (d.refund || 0)) * 100) / 100);
+  /* Only what has not been refunded already is paid back (e.g. after a pro-rata refund), to the card, less what
+     the other days lose when their multi-day discount is re-calculated for one day fewer. */
+  let due = 0, clawback = 0;
   tx(() => {
-    db.prepare('UPDATE business_days SET cancelled = 1, refund = ? WHERE id = ?').run((d.refund || 0) + due, d.id);
-    queueRefund('business', o.id, due, `cancelled ${d.date}`);
+    const eff = cancelDayDiscounts('business', o.id, d.date);
+    due = eff.refund; clawback = eff.clawback;
+    db.prepare('UPDATE business_days SET cancelled = 1, refund = ? WHERE id = ?').run(Math.round(((d.refund || 0) + due) * 100) / 100, d.id);
+    if (due > 0) queueRefund('business', o.id, due, `cancelled ${d.date}`);
   });
-  notify(userId, `${o.id}:${d.date}`, 'refund', `Business breakfast on ${rules.prettyDate(d.date)} is cancelled. ${due > 0 ? `AED ${due} will be refunded.` : 'It was already refunded.'}`);
+  notify(userId, `${o.id}:${d.date}`, 'refund', `Business breakfast on ${rules.prettyDate(d.date)} is cancelled. ${due > 0 ? `AED ${due} will be refunded${clawback ? ` (AED ${clawback} less, as your other days now get a smaller multi-day discount)` : ''}.` : clawback ? 'No refund: your other days now get a smaller multi-day discount.' : 'It was already refunded.'}`);
   return due;
 }
 
@@ -336,7 +339,7 @@ businessRouter.get('/orders/:id/invoice', (req, res) => {
   const vatOf = gross => gross - gross / (1 + VAT_RATE);
   const rows = o.days.map(d => `<tr><td>${esc(d.date)}${d.cancelled ? ` (cancelled, refunded AED ${esc(d.refund)})` : ''}${parties.multiple && !d.cancelled ? `<br><small>Seller: ${esc(parties.sellerOf(d.date))}</small>` : ''}</td><td>${esc(d.people)}</td>
     <td>${d.lines.map(l => `${esc(name(l.recipeId))}, ${esc(l.size)} × ${esc(l.qty)}`).join('<br>')}${d.specials.length ? `<br>Special Breakfasts × ${d.specials.reduce((t, s) => t + s.qty, 0)}` : ''}</td>
-    <td style="text-align:right">${d.cancelled ? 0 : esc(d.gross)}</td><td style="text-align:right">${d.cancelled ? 0 : esc(d.discount)}${!d.cancelled && d.discount ? `<br><small>${esc(dayDiscountText(d.discountLines))}</small>` : ''}</td><td style="text-align:right">${d.cancelled ? 0 : esc(d.total)}</td></tr>`).join('');
+    <td style="text-align:right">${d.cancelled ? '0.00' : money(d.gross)}</td><td style="text-align:right">${d.cancelled ? '0.00' : money(d.discount)}${!d.cancelled && d.discount ? `<br><small>${esc(dayDiscountText(d.discountLines))}</small>` : ''}</td><td style="text-align:right">${d.cancelled ? '0.00' : money(d.total)}</td></tr>`).join('');
   /* B2B §8: what was paid, then each edit charge, refund and credit, so the invoice matches the money moved. */
   const dayIds = db.prepare('SELECT id, date FROM business_days WHERE order_id = ?').all(o.id);
   const settlement = [{ at: o.createdAt, label: 'Paid at order', amount: o.paid },
@@ -356,7 +359,7 @@ ${parties.html}
 <p><b>Billed to:</b> ${esc(inv.billingName || o.company)}<br>Company: ${esc(o.company)}<br>Email: ${esc(o.email)}${inv.address ? `<br>${esc(inv.address)}` : ''}${inv.trn ? `<br>TRN ${esc(inv.trn)}` : ''}${inv.po ? `<br>PO number: ${esc(inv.po)}` : ''}</p>
 <table><tr><th>Date</th><th>People</th><th>Breakfasts</th><th>Gross AED</th><th>Discount AED</th><th>Total AED</th></tr>${rows}</table>
 ${o.promoCode ? `<p style="text-align:right">Promo code ${esc(o.promoCode)} applied.</p>` : ''}<p style="text-align:right">Total excluding VAT: AED ${money(o.total - vat)}<br>VAT ${Math.round(VAT_RATE * 100)}%: AED ${money(vat)}</p>
-<p style="text-align:right;font-size:18px"><b>Total AED ${esc(o.total)}</b></p>
+<p style="text-align:right;font-size:18px"><b>Total AED ${money(o.total)}</b></p>
 ${settlement.length ? `<h3>Payments &amp; adjustments</h3><table><tr><th>Date</th><th>Item</th><th style="text-align:right">AED</th></tr>${settlement.map(x => `<tr><td>${esc(x.at)}</td><td>${esc(x.label)}</td><td style="text-align:right">${money(x.amount)}</td></tr>`).join('')}</table><p style="text-align:right"><b>Net paid AED ${money(settlement.reduce((t, x) => t + x.amount, 0))}</b></p>` : ''}
 <p style="font-size:12px">Prices include VAT.${PRICING.indicative ? ' Prices indicative pending final costing.' : ''} Delivery included.</p>`);
 });

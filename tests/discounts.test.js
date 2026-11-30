@@ -9,7 +9,7 @@ const { createApp } = await import('../server/app.js');
 const { db } = await import('../server/db.js');
 const { orderableDates, isoDate } = await import('../src/domain/standards.js');
 const { recommendDay } = await import('../src/domain/app.js');
-const { priceOrder, priceDay, applyDiscounts, DEFAULT_DISCOUNTS, discountSummary } = await import('../src/domain/discounts.js');
+const { priceOrder, priceDay, applyDiscounts, DEFAULT_DISCOUNTS, discountSummary, cancelEffect, round2 } = await import('../src/domain/discounts.js');
 
 let server, base;
 before(async () => { server = createApp().listen(0); await new Promise(r => server.once('listening', r)); base = `http://127.0.0.1:${server.address().port}/api`; });
@@ -77,7 +77,7 @@ test('promo codes: combinable after automatic, otherwise the better of the two; 
   const worse = priceOrder('personal', days, { promo: pct(0.03, false) });
   assert.equal(worse.total, 285); assert.equal(worse.promo.applied, false);
   /* Combinable: 10% of what is left after 5%. */
-  assert.equal(priceOrder('personal', days, { promo: pct(0.1, true) }).days[0].total, 85, '95 − round(9.5)');
+  assert.equal(priceOrder('personal', days, { promo: pct(0.1, true) }).days[0].total, 85.5, '95 − 9.50 (two decimals)');
   /* Fixed AED, from the first day on, never below zero. */
   const fixed = priceOrder('personal', days, { promo: { code: 'F', type: 'fixed', value: 120, combinable: true } });
   assert.deepEqual(fixed.days.map(d => d.total), [0, 70, 95]);
@@ -96,7 +96,7 @@ test('first order: 50% on day one, once per customer; a fully cancelled order gi
   const o = await personal(a, [dates[3], dates[1]]);
   assert.equal(o.status, 201, JSON.stringify(o.body));
   const first = o.body.days.find(d => d.date === dates[1]);
-  assert.equal(first.price, first.gross - Math.round(first.gross / 2));
+  assert.equal(first.price, round2(first.gross / 2));
   assert.deepEqual(kinds(first), ['first']);
   assert.equal(o.body.days.find(d => d.date === dates[3]).discount, 0, '2 days: no multi-day discount');
   assert.equal((await call('GET', '/me', null, a)).body.firstOrder, false);
@@ -109,7 +109,7 @@ test('first order: 50% on day one, once per customer; a fully cancelled order gi
   const again = await personal(a, [dates[6]]);
   const up = await call('PATCH', `/orders/${again.body.id}/days/${dates[6]}`, { size: 'large' }, a);
   const d = (up.status === 202 ? null : up.body.days[0]);
-  if (d) assert.equal(d.price, d.gross - Math.round(d.gross / 2));
+  if (d) assert.equal(d.price, round2(d.gross / 2));
 });
 
 test('acceptance example through the API: a new business, 30 a day for five days', async () => {
@@ -117,8 +117,8 @@ test('acceptance example through the API: a new business, 30 a day for five days
   const r = await business(a, dates.slice(2, 7), 30);
   assert.equal(r.status, 201, JSON.stringify(r.body));
   const ds = r.body.days;
-  assert.equal(ds[0].discount, Math.round(ds[0].gross * 0.5));
-  for (const d of ds.slice(1)) { assert.equal(d.discount, Math.round(d.gross * 0.1)); assert.equal(d.discountLines.length, 1); }
+  assert.equal(ds[0].discount, round2(ds[0].gross * 0.5));
+  for (const d of ds.slice(1)) { assert.equal(d.discount, round2(d.gross * 0.1)); assert.equal(d.discountLines.length, 1); }
   assert.equal(r.body.total, ds.reduce((t, d) => t + d.gross - d.discount, 0));
   /* A personal first order afterwards: the customer already used it on the business order. */
   assert.equal((await personal(a, [dates[9]])).body.days[0].discount, 0);
@@ -148,8 +148,8 @@ test('promo codes from Admin: validity, who can use them, limits, and redemption
   const o = await personal(a, [dates[2]], { promoCode: 'launch10' });
   assert.equal(o.status, 201, JSON.stringify(o.body));
   const d = o.body.days[0];
-  const half = d.gross - Math.round(d.gross / 2);
-  assert.equal(d.price, half - Math.round(half * 0.1));
+  const half = round2(d.gross / 2);
+  assert.equal(d.price, round2(half - round2(half * 0.1)));
   assert.equal(o.body.promoCode, 'LAUNCH10');
   assert.match((await check('LAUNCH10')).body.message, /already used/, 'once per customer');
   assert.match((await check('NEWBIE')).body.message, /first order/);
@@ -182,10 +182,69 @@ test('Admin edits the discounts without a code change; the app receives them', a
   assert.equal(cfg.firstOrder.pct, 0.3); assert.equal(cfg.firstOrder.business, false);
   const a = await signIn();
   const o = await personal(a, [dates[7], dates[8]]);
-  assert.equal(o.body.days[0].discount, Math.round(o.body.days[0].gross * 0.3));
-  assert.equal(o.body.days[1].discount, Math.round(o.body.days[1].gross * 0.08));
+  assert.equal(o.body.days[0].discount, round2(o.body.days[0].gross * 0.3));
+  assert.equal(o.body.days[1].discount, round2(o.body.days[1].gross * 0.08));
   const biz = await business(await signIn(), [dates[7]], 5);
   assert.equal(biz.body.days[0].discount, 0, 'first-order switched off for business');
   await ops('POST', '/admin/discounts/reset');
   assert.equal((await call('GET', '/config')).body.discounts.firstOrder.pct, 0.5);
+});
+
+test('partial cancellation re-calculates the multi-day discount of the days left; the refund is reduced', async () => {
+  /* Rules: 3 days at 5%, cancel one → 2 days, 0%: each loses 5%, taken off the refund. */
+  const days = ['2026-12-01', '2026-12-02', '2026-12-03'].map(date => ({ date, gross: 39, boxes: 1 }));
+  const r = priceOrder('personal', days);
+  const state = r.days.map(d => ({ ...d, boxes: 1, refund: 0, cancelled: false }));
+  const e = cancelEffect('personal', state, '2026-12-03');
+  assert.equal(r.days[0].total, 37.05);
+  assert.equal(e.clawback, 3.9); assert.equal(e.refund, 33.15);
+  assert.deepEqual(e.changes.map(c => c.total), [39, 39]);
+  /* 21 days at 20% → 20 days at 15%: the other days lose more than this day's refund; nothing is charged. */
+  const many = Array.from({ length: 21 }, (_, i) => ({ date: `2027-01-${String(i + 1).padStart(2, '0')}`, gross: 40, boxes: 1 }));
+  const m = priceOrder('personal', many).days.map(d => ({ ...d, boxes: 1, refund: 0, cancelled: false }));
+  const big = cancelEffect('personal', m, '2027-01-21');
+  assert.equal(big.refund, 0); assert.equal(big.clawback, 32);
+  assert.equal(round2(big.changes.reduce((t, c) => t + c.total, 0) - 20 * 32), 32, 'the days left absorb exactly the refund');
+
+  /* Through the API: personal, 3 mornings (no first-order discount: second order). */
+  const a = await signIn();
+  await personal(a, [dates[12]]);
+  const o = await personal(a, [dates[9], dates[10], dates[11]]);
+  const before = o.body.days;
+  assert.ok(before.every(d => d.discountLines[0]?.kind === 'multi'));
+  const c = await call('POST', `/orders/${o.body.id}/days/${dates[11]}/cancel`, {}, a);
+  const after = c.body.days;
+  const lost = round2(after.filter(d => !d.cancelled).reduce((t, d) => t + d.price, 0) - before.filter(d => d.date !== dates[11]).reduce((t, d) => t + d.price, 0));
+  assert.equal(after.find(d => d.date === dates[11]).refund, round2(before.find(d => d.date === dates[11]).price - lost), 'refund = price − what the other mornings lost');
+  assert.ok(after.filter(d => !d.cancelled).every(d => d.discount === 0), 'the 2 mornings left have no multi-day discount');
+  /* Cancelling the rest pays back everything that was paid, in total. */
+  for (const d of after.filter(x => !x.cancelled)) await call('POST', `/orders/${o.body.id}/days/${d.date}/cancel`, {}, a);
+  const all = (await call('GET', `/orders/${o.body.id}`, null, a)).body.days;
+  assert.equal(round2(all.reduce((t, d) => t + d.refund, 0)), round2(before.reduce((t, d) => t + d.price, 0)));
+
+  /* Business: 3 days of 5 people (multi-day 5%), cancel one day. */
+  const b = await signIn();
+  await business(b, [dates[13]], 5);
+  const bo = await business(b, [dates[9], dates[10], dates[11]], 5);
+  const bc = await call('POST', `/business/orders/${bo.body.id}/days/${dates[9]}/cancel`, {}, b);
+  const bd = bc.body.days;
+  assert.ok(bd.filter(d => !d.cancelled).every(d => d.discount === 0 && d.total === d.gross));
+  assert.equal(bd.find(d => d.date === dates[9]).refund, round2(bo.body.days[0].total - 2 * round2(bo.body.days[1].gross * 0.05)));
+  /* Admin sees what discounts cost. */
+  const spend = (await ops('GET', '/admin/discounts')).body.spend;
+  assert.ok(spend.all.total > 0 && spend.all.first > 0);
+  assert.equal(round2(spend.all.first + spend.all.multi + spend.all.volume + spend.all.promo), spend.all.total);
+});
+
+test('promo codes can be switched off as a whole from Admin', async () => {
+  await ops('POST', '/admin/promos', { code: 'MASTER5', type: 'percent', value: 0.05, personal: true, business: true, customers: 'all' });
+  const a = await signIn();
+  assert.equal((await call('POST', '/promo/check', { code: 'MASTER5', kind: 'personal' }, a)).status, 200);
+  const cur = (await ops('GET', '/admin/discounts')).body.discounts;
+  await ops('PUT', '/admin/discounts', { ...cur, promo: { enabled: false } });
+  assert.equal((await call('GET', '/config')).body.discounts.promo.enabled, false);
+  assert.match((await call('POST', '/promo/check', { code: 'MASTER5', kind: 'personal' }, a)).body.message, /aren’t available/);
+  const o = await personal(a, [dates[2]], { promoCode: 'MASTER5' });
+  assert.equal(o.status, 400, 'an order with a code is refused while codes are off');
+  await ops('POST', '/admin/discounts/reset');
 });

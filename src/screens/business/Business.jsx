@@ -12,7 +12,9 @@ import { Loading } from '../../state/orders.jsx';
 
 const SHOW_DEMO = import.meta.env.DEV || import.meta.env.VITE_DEMO === '1';
 import { businessModels, morningBoxMix, resolveSpecial, priceBusinessDay } from '../../domain/engine.js';
-import { priceOrder, dayDiscountText, priceDay as discPriceDay, pctText, DISCOUNTS } from '../../domain/discounts.js';
+import { priceOrder, dayDiscountText, priceDay as discPriceDay, pctText, DISCOUNTS, aed, cancelEffect, cancelManyEffect } from '../../domain/discounts.js';
+/** An order's days in the shape the discount rules use. */
+const bizDays = order => order.days.map(d => ({ date: d.date, gross: d.gross, boxes: d.people, basis: d.discountBasis, total: d.total, discount: d.discount, refund: d.cancelled ? d.refund : (d.refund || 0), cancelled: d.cancelled }));
 import { DiscountLines, Savings, PromoField } from '../../components/Discounts.jsx';
 import { recipeById, describe, priceLevel } from '../../domain/recipes.js';
 import { COMPONENTS } from '../../domain/library.js';
@@ -213,10 +215,10 @@ function PriceSummary({ price, people, hint }) {
     <section className="panel" aria-label="Price per day">
       <div className="sr"><span>{price.boxes} boxes</span><Money value={price.gross} /></div>
       {(price.lines || []).map(l => (
-        <div key={l.kind} className="sr" style={{ color: 'var(--ok)' }}><span>{l.label}{l.pct ? ` (${pctText(l.pct)})` : ''}</span><span className="money">− AED {l.amount}</span></div>
+        <div key={l.kind} className="sr" style={{ color: 'var(--ok)' }}><span>{l.label}{l.pct ? ` (${pctText(l.pct)})` : ''}</span><span className="money">− AED {aed(l.amount)}</span></div>
       ))}
       <hr className="divider" />
-      <div className="sr total"><span>Per day</span><span>AED {price.total}</span></div>
+      <div className="sr total"><span>Per day</span><span>AED {aed(price.total)}</span></div>
       {hint && (DISCOUNTS.firstOrder.enabled || DISCOUNTS.multiDay.enabled) && <span className="xs">First-order and multi-day discounts are checked at review. Each day gets the highest discount it qualifies for.</span>}
       {people !== undefined && (
         <span className="sm" style={{ color: price.boxes === people ? 'var(--ok)' : 'var(--err)', display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1319,17 +1321,17 @@ export function BizReview() {
             {d.specials.length > 0 && <span className="xs"><Icon name="shield" size={12} stroke={2} style={{ verticalAlign: '-2px', marginRight: 4 }} />Special × {sum(d.specials)}: {d.specials.map(s => `${specialText(s)} × ${s.qty}`).join(', ')}</span>}
             <span className="xs">{(d.delivery || dl).building}, {(d.delivery || dl).office}, {areaFor((d.delivery || dl).area || dl.area)}, {(d.delivery || dl).contact}, {fmtMobile(mobileDigits((d.delivery || dl).mobile))}</span>
             <div className="sr">
-              <span className="xs" style={d.priced.discount ? { color: 'var(--ok)' } : undefined}>{d.priced.discount ? `${dayDiscountText(d.priced.lines)}: − AED ${d.priced.discount}` : ''}</span>
-              <span className="money" style={{ flex: 'none' }}>{d.priced.discount > 0 && <s className="xs" style={{ color: 'var(--text-3)', marginRight: 6 }}>{d.priced.gross}</s>}AED {d.priced.total}</span>
+              <span className="xs" style={d.priced.discount ? { color: 'var(--ok)' } : undefined}>{d.priced.discount ? `${dayDiscountText(d.priced.lines)}: − AED ${aed(d.priced.discount)}` : ''}</span>
+              <span className="money" style={{ flex: 'none' }}>{d.priced.discount > 0 && <s className="xs" style={{ color: 'var(--text-3)', marginRight: 6 }}>{aed(d.priced.gross)}</s>}AED {aed(d.priced.total)}</span>
             </div>
           </section>
         ))}
         <section className="panel">
-          <div className="sr"><span>Breakfast total</span><span className="money">AED {gross}</span></div>
+          <div className="sr"><span>Breakfast total</span><span className="money">AED {aed(gross)}</span></div>
           <DiscountLines days={priced.days} />
           <div className="sr"><span>Delivery</span><span>Included</span></div>
           <hr className="divider" />
-          <div className="sr total"><span>Final total</span><span>AED {payTotal}</span></div>
+          <div className="sr total"><span>Final total</span><span>AED {aed(payTotal)}</span></div>
           <Savings amount={priced.discount} />
           {priced.discount > 0 && <span className="xs">One discount per day, the highest one you qualify for.</span>}
           <PromoField kind="business" promo={promo} onChange={p => { setPromo(p); setServerTotal(null); }} result={priced.promo} />
@@ -1359,7 +1361,7 @@ export function BizReview() {
       </main>
       <Footer>
         <ApiErr error={error} />
-        <button className="btn" onClick={pay} disabled={paying}><Icon name="lock" size={16} stroke={2} />{paying ? 'Processing…' : `Pay AED ${payTotal}`}</button>
+        <button className="btn" onClick={pay} disabled={paying}><Icon name="lock" size={16} stroke={2} />{paying ? 'Processing…' : `Pay AED ${aed(payTotal)}`}</button>
       </Footer>
     </Screen>
   );
@@ -1393,7 +1395,7 @@ export function BizConfirmed() {
     ['Headcount', heads.length > 1 ? `${Math.min(...heads)}–${Math.max(...heads)} people` : `${heads[0]} people`],
     ['Location', [first.delivery.building, first.delivery.office, first.delivery.area].filter(Boolean).join(', ')],
     ['Window', wins.join(', ')],
-    ['Paid', `AED ${order.paid ?? order.total}`]
+    ['Paid', `AED ${aed(order.paid ?? order.total)}`]
   ];
   return (
     <Screen>
@@ -1481,7 +1483,9 @@ function CancelOrder({ order, set }) {
   const live = order.days.filter(d => !d.cancelled);
   const cancellable = live.filter(d => d.editable ?? (isBeforeCutoff(d.date) && d.stage <= 0));
   const kept = live.filter(d => !cancellable.includes(d));
-  const refund = sum(cancellable, d => d.total);
+  /* Days that can't be cancelled any more get the multi-day discount for their new number; that comes off the refund. */
+  const fx = cancelManyEffect('business', bizDays(order), cancellable.map(d => d.date));
+  const refund = fx.refund;
   const run = async () => {
     setBusy(true); setError('');
     try {
@@ -1493,7 +1497,7 @@ function CancelOrder({ order, set }) {
   if (result) {
     return (
       <div className="banner-ok" role="status"><Icon name="check" size={18} stroke={2.4} style={{ flex: 'none' }} />
-        <span>{result.cancelled.length ? `${result.cancelled.length} day${result.cancelled.length === 1 ? '' : 's'} cancelled, AED ${result.refund} will be refunded.` : 'Nothing could be cancelled.'}
+        <span>{result.cancelled.length ? `${result.cancelled.length} day${result.cancelled.length === 1 ? '' : 's'} cancelled, AED ${aed(result.refund)} will be refunded.` : 'Nothing could be cancelled.'}
           {result.notCancelled.length > 0 && ` ${result.notCancelled.map(x => dateInfo(x.date).label).join(', ')} could not be cancelled.`}</span>
       </div>
     );
@@ -1503,11 +1507,12 @@ function CancelOrder({ order, set }) {
   return (
     <div className="card stack gap-12" role="alertdialog" aria-labelledby={`co-${order.id}`}>
       <strong id={`co-${order.id}`} style={{ fontSize: 18 }}>Cancel order {order.id}?</strong>
-      <span className="help" style={{ fontSize: 15.5 }}>These days will be cancelled and refunded in full to your original payment method:</span>
+      <span className="help" style={{ fontSize: 15.5 }}>These days will be cancelled and refunded to your original payment method:</span>
       <div className="stack gap-6">
         {cancellable.map(d => <div key={d.date} className="sr"><span>{dateInfo(d.date).long}</span><Money value={d.total} /></div>)}
         <hr className="divider" />
-        <div className="sr total"><span>Refund</span><span>AED {refund}</span></div>
+        <div className="sr total"><span>Refund</span><span>AED {aed(refund)}</span></div>
+        {fx.clawback > 0 && <span className="xs">AED {aed(fx.clawback)} less: the days you keep now get a smaller multi-day discount.</span>}
       </div>
       {kept.length > 0 && <span className="help" style={{ fontSize: 15.5 }}>{kept.map(d => dateInfo(d.date).label).join(', ')} {kept.length === 1 ? 'is' : 'are'} past the change cutoff or already being prepared, so {kept.length === 1 ? 'it stays' : 'they stay'} as ordered.</span>}
       <ApiErr error={error} />
@@ -1558,7 +1563,7 @@ function Tracking({ day }) {
       {st === 3 && <span className="strong">Delivered to {day.deliveryPoint || 'Reception'}{time ? `, ${time}` : ''}</span>}
       {day.lateNote && st < 3 && !day.problem && <span className="help">Running late, now around {day.lateNote}</span>}
       {day.problem && <span className="help" style={{ color: 'var(--err)' }}>{day.problem === 'Not Fulfilled' ? 'We couldn’t prepare this order.' : 'We couldn’t complete the handover. Our team will contact you.'}</span>}
-      {day.refund > 0 && <span className="help">AED {day.refund} refunded to your original payment method.</span>}
+      {day.refund > 0 && <span className="help">AED {aed(day.refund)} refunded to your original payment method.</span>}
       {day.bakeries?.length > 0 && <span className="help">Prepared by {day.bakeries.join(' & ')}</span>}
     </section>
   );
@@ -1589,6 +1594,7 @@ function DayEditor({ order, day, set, signedIn }) {
   const listPrice = priceDay(lines, specials);
   const kept = discPriceDay(day.discountBasis, listPrice.gross, { kind: 'business', boxes: listPrice.boxes });
   const price = { ...listPrice, discount: kept.discount, total: kept.total, lines: kept.lines };
+  const dayCancel = cancelEffect('business', bizDays(order), day.date);
   const contactOk = contact.building.trim() && contact.office.trim() && contact.contact.trim() && /^5\d{8}$/.test(mobileDigits(contact.mobile));
   /* A window is offered only if it can take this day's headcount (its own boxes don't count against it). */
   const winFull = w => { const r = avail[w]?.remaining; return typeof r === 'number' && r + (w === day.window ? day.people : 0) < people; };
@@ -1700,7 +1706,7 @@ function DayEditor({ order, day, set, signedIn }) {
           {diff === 0 && <PriceSummary price={price} />}
           {/* B2B §10: show the effect of the change before reconfirming. */}
           {open && changed && diff === 0 && price.total !== day.total && (
-            <div className="note" role="status"><Icon name="card" size={20} stroke={1.6} style={{ flex: 'none' }} /><span>{price.total > day.total ? `AED ${price.total - day.total} will be charged` : `AED ${day.total - price.total} will be refunded`} to your original payment method when you confirm.</span></div>
+            <div className="note" role="status"><Icon name="card" size={20} stroke={1.6} style={{ flex: 'none' }} /><span>{price.total > day.total ? `AED ${aed(price.total - day.total)} will be charged` : `AED ${aed(day.total - price.total)} will be refunded`} to your original payment method when you confirm.</span></div>
           )}
           {saved && !changed && <div className="banner-ok" role="status"><Icon name="check" size={18} stroke={2.4} />Changes saved for {info.label}</div>}
           {open && <button className="btn" disabled={busy || diff !== 0 || !changed || !contactOk || winFull(win)} onClick={save}>{busy ? 'Saving…' : 'Confirm Changes'}</button>}
@@ -1709,11 +1715,13 @@ function DayEditor({ order, day, set, signedIn }) {
 
       <ApiErr error={error} />
       <button type="button" className="btn-secondary" onClick={() => { setError(''); getInvoice(order, signedIn).catch(e => setError(e.message)); }}><Icon name="download" size={18} />{order.invoice?.wanted === false ? 'Download receipt' : 'Download invoice'}</button>
-      {open && !confirmCancel && <button type="button" className="btn-danger" disabled={busy} onClick={() => setConfirmCancel(true)}>Cancel {info.label}, full refund</button>}
+      {open && !confirmCancel && <button type="button" className="btn-danger" disabled={busy} onClick={() => setConfirmCancel(true)}>Cancel {info.label}</button>}
       {open && confirmCancel && (
         <div className="card stack gap-12" role="alertdialog" aria-labelledby={`bc-${day.date}`}>
           <strong id={`bc-${day.date}`} style={{ fontSize: 18 }}>Cancel breakfast on {info.long}?</strong>
-          <span className="help" style={{ fontSize: 15.5 }}>You’ll receive a full refund of AED {day.total} for this day. Other days are not affected.</span>
+          <span className="help" style={{ fontSize: 15.5 }}>{dayCancel.clawback > 0
+            ? `You’ll receive a refund of AED ${aed(dayCancel.refund)} for this day. With one day fewer, your other days get a smaller multi-day discount, so AED ${aed(dayCancel.clawback)} comes off the refund.`
+            : `You’ll receive a full refund of AED ${aed(dayCancel.refund)} for this day. Other days are not affected.`}</span>
           <div className="grid-2"><button type="button" className="btn-secondary" onClick={() => setConfirmCancel(false)}>Keep it</button>
             <button type="button" className="btn-danger" disabled={busy} onClick={cancel}>Yes, cancel</button></div>
         </div>

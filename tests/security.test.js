@@ -118,13 +118,13 @@ test('a morning paid with Morning Box credit gives credit back on cancel, not ca
   await ops('POST', '/admin/discounts/reset');
 });
 
-test('business totals always add up: total = gross − discount, in whole dirhams', () => {
+test('business totals always add up: total = gross − discount, to the fils', () => {
   const model = base => ({ base });
   for (let qty = 1; qty <= 300; qty++) {
     for (const price of [32, 39, 46, 54, 32.5]) {
       const p = priceBusinessDay([{ model: model(price), size: 'regular', qty }], []);
       assert.equal(p.total, p.gross - p.discount, `qty ${qty} @ ${price}`);
-      assert.ok(Number.isInteger(p.gross) && Number.isInteger(p.discount));
+      assert.ok(Number.isInteger(Math.round(p.discount * 100 * 1e6) / 1e6) && Number.isInteger(p.gross), 'whole dirhams gross, discount to two decimals');
     }
   }
 });
