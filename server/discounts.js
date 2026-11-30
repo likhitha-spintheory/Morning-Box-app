@@ -107,7 +107,7 @@ export function cancelDayDiscounts(kind, orderId, date) {
   const price = kind === 'business' ? 'total' : 'price';
   const rows = db.prepare(`SELECT * FROM ${t} WHERE order_id = ?`).all(orderId);
   const days = rows.map(d => ({ id: d.id, date: d.date, gross: d.gross ?? d[price], boxes: kind === 'business' ? d.people : 1,
-    basis: d.discount_basis ? JSON.parse(d.discount_basis) : null, total: d[price], discount: d.discount || 0, refund: d.refund || 0, cancelled: !!d.cancelled }));
+    basis: d.discount_basis ? JSON.parse(d.discount_basis) : null, total: d[price], discount: d.discount || 0, fee: d.delivery_fee || 0, refund: d.refund || 0, cancelled: !!d.cancelled }));
   const eff = cancelEffect(kind, days, date);
   const upd = db.prepare(`UPDATE ${t} SET ${price} = ?, discount = ?, discount_lines = ?, discount_basis = ? WHERE id = ?`);
   for (const c of eff.changes) upd.run(c.total, c.discount, JSON.stringify(c.lines), JSON.stringify(c.basis), days.find(d => d.date === c.date).id);

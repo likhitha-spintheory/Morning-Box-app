@@ -3,7 +3,7 @@ import { Link, Navigate, useParams } from 'react-router-dom';
 import { Screen, TopBar } from '../components/ui.jsx';
 import { useConfig } from '../state/config.js';
 import { legalDocument, legalDate, inlineParts, LEGAL_PAGES } from '../legal/documents.js';
-import { DELIVERY_WINDOWS } from '../domain/standards.js';
+import { DELIVERY_WINDOWS, DELIVERY } from '../domain/standards.js';
 
 /* Customer-facing legal pages: the client's UAE legal pack (src/legal/documents.js), the same text the
    server publishes at /terms, /refunds, /privacy and /cookies. */
@@ -48,7 +48,7 @@ function Block({ b }) {
 export default function Legal() {
   const { doc } = useParams();
   const config = useConfig();
-  const page = legalDocument(doc, { ...config, windows: DELIVERY_WINDOWS });
+  const page = legalDocument(doc, { ...config, windows: DELIVERY_WINDOWS, delivery: DELIVERY });
   if (!page) return <Navigate to="/" replace />;
   const title = page.title.replace('Morning Box – ', '');
   return (

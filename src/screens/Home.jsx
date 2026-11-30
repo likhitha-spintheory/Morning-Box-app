@@ -5,7 +5,7 @@ import { useStore } from '../state/store.jsx';
 import { get, track } from '../api.js';
 import { analyticsAllowed, openCookieSettings } from '../state/consent.js';
 import { planningWeeks, timeLeft, tomorrowIso, fromPrice, dubaiNote } from '../domain/app.js';
-import { cutoffFor, areasText, areasShort, SERVICE_AREAS, ACTIVE_AREAS, DELIVERY_WINDOWS } from '../domain/standards.js';
+import { cutoffFor, areasText, areasShort, SERVICE_AREAS, ACTIVE_AREAS, DELIVERY_WINDOWS, deliveryMessage } from '../domain/standards.js';
 import { useConfig, closedOn } from '../state/config.js';
 
 
@@ -86,6 +86,8 @@ export default function Home() {
               <Icon name="arrow" size={22} stroke={1.8} />
             </Link>
           </div>
+          {/* Launch Delivery Requirements §3: the delivery message right below the entry buttons, from the Admin settings. */}
+          <p className="delivery-strip" role="note"><Icon name="truck" size={18} stroke={1.7} style={{ flex: 'none' }} /><span>{deliveryMessage()}</span></p>
           {!signedIn && (
             <p className="sm home-signin" style={{ margin: '4px 0 0', fontSize: 16 }}>
               Already planning with us? <Link to="/sign-in?next=/today" className="strong link-hit" style={{ textDecorationColor: 'var(--gold)', textUnderlineOffset: 4 }}>Sign in</Link>

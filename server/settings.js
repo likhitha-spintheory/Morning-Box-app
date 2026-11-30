@@ -39,7 +39,12 @@ function validatePricing(p) {
     if (!money(bread[id]?.[k], { min: 1 })) throw bad('pricing_invalid', `${COMPONENTS[id]?.name || id} ${k} loaf price must be an amount in AED.`);
   }
   for (const k of Object.keys(ADDON_PRICES.pastry)) if (!money(p.addons?.pastry?.[k], { min: 1 })) throw bad('pricing_invalid', `${k} price must be an amount in AED.`);
+  /* Delivery fee per day and the free-delivery threshold (older saved prices have none: keep the current ones). */
+  const dl = p.delivery ?? pricingSnapshot().delivery;
+  if (!money(dl?.fee, { min: 0, max: 100 })) throw bad('pricing_invalid', 'The delivery fee must be an amount in AED (0 for free delivery).');
+  if (!money(dl?.freeOver, { min: 0, max: 10000 })) throw bad('pricing_invalid', 'The free-delivery threshold must be an amount in AED.');
   return {
+    delivery: { fee: dl.fee, freeOver: dl.freeOver },
     indicative: !!p.indicative,
     priceLevels: Object.fromEntries(Object.keys(PRICE_LEVELS).map(k => [k, p.priceLevels[k]])),
     sizeAdjustment: { light: p.sizeAdjustment.light, regular: 0, large: p.sizeAdjustment.large },

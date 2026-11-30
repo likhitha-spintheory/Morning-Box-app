@@ -13,7 +13,7 @@
 
    Text markup: [[id|label]] links to another document (id = terms | refunds | privacy | cookies | allergens). */
 
-export const LEGAL_UPDATED = '2026-11-02';
+export const LEGAL_UPDATED = '2026-11-30';   // delivery fee and launch discounts added (client decisions, 30 Nov – 1 Dec 2026)
 
 export const LEGAL_PAGES = [
   ['terms', 'Terms of Service'],
@@ -65,6 +65,7 @@ function values(ctx = {}) {
     hours: support.hours || DEFAULTS.hours,
     contact,
     windows: windows.length ? windows : ['7:30 – 8:30 AM', '8:30 – 9:30 AM', '9:30 – 10:30 AM'],
+    fee: ctx.delivery?.fee ?? 3, freeOver: ctx.delivery?.freeOver ?? 100,
     hosting: ctx.legal?.hosting || 'UltaHost',
     dataRegion: ctx.legal?.dataRegion || 'the United States (New York)'
   };
@@ -122,7 +123,11 @@ function terms(v) {
       { h: '7. Prices, fees and payment' },
       { ul: [
         'All prices are in UAE Dirhams (AED) and include VAT at the applicable rate. Before you pay, checkout shows the food price, any delivery charge, any Platform Fee, any discount and the total. No other charges are added later.',
-        'Agency. Morning Box collects payment as the authorised commercial collection agent of the Partner Bakery, through a licensed payment service provider, Stripe. Paying Morning Box discharges your payment obligation to the bakery. Morning Box keeps its agreed Platform Fee or commission.',
+        'Agency. Morning Box collects payment for the food as the authorised commercial collection agent of the Partner Bakery, through a licensed payment service provider, Stripe. Paying Morning Box discharges your payment obligation to the bakery. Morning Box keeps its agreed Platform Fee or commission.',
+        v.fee > 0
+          ? `Delivery fee. Each delivery day has a delivery fee of AED ${v.fee}, including VAT where applicable, for personal and business orders and for door or reception delivery alike. Delivery is free on any day whose food subtotal, including extras and before any discount, is above AED ${v.freeOver}. The delivery fee is charged by ${v.operator} (Morning Box), which coordinates delivery; it is not part of the Partner Bakery’s price, is not reduced by discounts or promotions, and can be paid with Morning Box credit.`
+          : 'Delivery is free.',
+        'Discounts. Automatic discounts (for example a first-order or multi-day discount) and promotional codes apply only under the terms shown before you pay. Each delivery day receives only the highest automatic discount it qualifies for. If you cancel some days of a multi-day Order, the multi-day discount on the remaining days is recalculated for the new number of days and the refund is reduced by the difference; you are never charged extra for cancelling.',
         'Card details are entered directly with the payment provider. We do not store full card numbers.',
         'You receive a dated electronic invoice or receipt showing the seller, the items, the price, VAT and any fees.',
         'Prices can change, but the price shown when you pay applies to that Order.',
@@ -199,19 +204,21 @@ function refunds(v) {
     blocks: [
       { h: '1. Changes and cancellations by you' },
       { table: { head: ['When you act', 'Change items or window', 'Cancel', 'Refund'], rows: [
-        ['Before the Cutoff (9:00 PM the day before)', 'Yes, in the app', 'Yes, in the app', '100% to original payment method'],
+        ['Before the Cutoff (9:00 PM the day before)', 'Yes, in the app', 'Yes, in the app', '100% to original payment method, including the delivery fee (see section 5 for multi-day discounts)'],
         ['After the Cutoff, before dispatch', 'Contact support; only if the bakery agrees', 'Contact support; only if the bakery agrees', 'Case by case'],
         ['After dispatch', 'No', 'No', 'Only under section 3']
       ] } },
       { ul: [
         'If a different Cutoff applies to a product, Plan or business order, it is shown clearly before you pay and that Cutoff applies instead.',
-        'In a Plan, each date is a separate Order. Cancelling one date does not cancel the others. Cancelling the whole Plan before a date’s Cutoff refunds every date not yet past its Cutoff.'
+        'In a Plan, each date is a separate Order. Cancelling one date does not cancel the others. Cancelling the whole Plan before a date’s Cutoff refunds every date not yet past its Cutoff.',
+        'Changing a date before its Cutoff re-prices it: if the food subtotal moves above or below the free-delivery threshold, the delivery fee is refunded or charged with the difference.'
       ] },
       { h: '2. Changes and cancellations by us or the bakery' },
       { ul: [
         'If a bakery cannot fulfil an accepted Order, we tell you as soon as we know, ideally before 7:00 AM on the delivery day, and offer a full refund or an alternative. You choose; silence means refund.',
         'If an item is unavailable, we will not substitute it without your agreement, except an equivalent packaging or garnish change that does not affect ingredients or allergens.',
-        'If delivery to your area or building becomes impossible (for example, official road closures, severe weather or building lockdown), undelivered Orders are refunded in full.'
+        'If delivery to your area or building becomes impossible (for example, official road closures, severe weather or building lockdown), undelivered Orders are refunded in full.',
+        'If a delivery fails because of us, the bakery or the courier, the delivery fee for that day is refunded in full together with the food.'
       ] },
       { h: '3. Problems with a delivered Order' },
       { table: { head: ['Problem', 'Report', 'Usual remedy'], rows: [
@@ -230,11 +237,15 @@ function refunds(v) {
       { ul: [
         'Refunds go to the original payment method. We start the refund within 2 business days of approving it; banks usually post it within 5–14 business days.',
         'Store credit is offered only as an option. You can always ask for a refund to your payment method instead.',
-        'Refunds include the food price and any delivery charge and Platform Fee paid for the affected Order, unless the issue was caused by you.'
+        'Refunds include the food price and any delivery charge and Platform Fee paid for the affected Order, unless the issue was caused by you.',
+        'Multi-day discounts: if you cancel some days of an Order that received a multi-day discount, the discount on the days you keep is recalculated for their new number, and the refund for the cancelled day is reduced by that difference. The refund is never below zero and you are never charged for cancelling.'
       ] },
       { h: '6. Delivery' },
       { ul: [
         'Area: initially DIFC, Dubai. The checkout shows whether your address is covered.',
+        v.fee > 0
+          ? `Delivery fee: AED ${v.fee} per delivery day (VAT included where applicable), for door or reception delivery. Free delivery on any day whose food subtotal, including extras and before discounts, is above AED ${v.freeOver}. The fee is charged by ${v.operator} (Morning Box) and shown separately at checkout and on your receipt.`
+          : 'Delivery fee: free.',
         `Windows: morning slots shown at checkout: ${list(v.windows)} Dubai time.`,
         'Handover: to you, a person you name, or the building’s reception or concierge if you allow it. Add floor, office, access notes and a reachable phone number.',
         'Food safety in transit: chilled items travel in temperature-controlled packaging. After handover, follow storage notes and eat promptly.',

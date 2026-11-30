@@ -247,6 +247,17 @@ export function Pricing({ data, act, busy }) {
           {Object.keys(p.addons.pastry).map(k => <Fragment key={k}>{box(['addons', 'pastry', k], p.addons.pastry[k], k)}</Fragment>)}
         </div>
       </div>
+      {p.delivery && (
+        <div className="card stack gap-12" style={{ padding: 18 }}>
+          <h2 className="h3">Delivery fee (AED incl. VAT)</h2>
+          <span className="xs">Per delivery day, personal and business, door or reception. Free when the day’s food subtotal (with extras, before discounts) is above the threshold. Charged by Studio Nest (Morning Box); never part of the bakery’s share and never discounted. The homepage, checkout and legal pages show these numbers. Set the fee to 0 for free delivery.</span>
+          <div className="grid-2">
+            {box(['delivery', 'fee'], p.delivery.fee, 'Fee per delivery day')}
+            {box(['delivery', 'freeOver'], p.delivery.freeOver, 'Free delivery above (food per day)')}
+          </div>
+          <span className="xs">Customers see: “Only AED {p.delivery.fee} for delivery. Free delivery on daily orders over AED {p.delivery.freeOver}.”</span>
+        </div>
+      )}
       <p className="xs" style={{ margin: 0 }}>Discounts (first order, multi-day, business volume) and promo codes are in Admin → Discounts.</p>
       <label className="card row" style={{ gap: 10, justifyContent: 'flex-start', padding: 18 }}>
         <input type="checkbox" checked={p.indicative} onChange={e => setP(x => ({ ...x, indicative: e.target.checked }))} />
@@ -254,7 +265,7 @@ export function Pricing({ data, act, busy }) {
       </label>
       <div className="row" style={{ gap: 12, justifyContent: 'flex-start' }}>
         <button type="button" className="btn" style={{ width: 'auto', padding: '0 28px' }} disabled={busy} onClick={save}>Save prices</button>
-        <button type="button" className="btn-text" disabled={busy} onClick={() => window.confirm('Reset all prices, sizes and add-ons to the defaults? Your saved prices are replaced.') && act('POST', '/admin/pricing/reset')}>Reset to defaults</button>
+        <button type="button" className="btn-text" disabled={busy} onClick={() => window.confirm('Reset all prices, sizes, add-ons and the delivery fee to the defaults? Your saved prices are replaced.') && act('POST', '/admin/pricing/reset')}>Reset to defaults</button>
       </div>
       <span className="xs">New prices apply to new orders and edits right away. Orders already paid keep their price.</span>
       {data.history.length > 0 && <details><summary className="xs" style={{ cursor: 'pointer' }}>Change history</summary>{data.history.map((h, i) => <div key={i} className="xs">{h.at}, levels {Object.values(h.pricing.priceLevels).join('/')}, Light {h.pricing.sizeAdjustment.light}, Large +{h.pricing.sizeAdjustment.large}</div>)}</details>}

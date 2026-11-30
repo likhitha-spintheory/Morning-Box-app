@@ -312,7 +312,7 @@ function Closed({ items, busy, act }) {
 }
 
 const CSV_COLUMNS = [['date', 'Date'], ['boxes', 'Boxes'], ['personalMornings', 'Personal mornings'], ['businessOrders', 'Business orders'], ['businessBoxes', 'Business boxes'],
-  ['personalRevenue', 'Personal revenue AED'], ['businessRevenue', 'Business revenue AED'], ['personalDiscounts', 'Personal discounts AED'], ['businessDiscounts', 'Business discounts AED'], ['revenue', 'Revenue AED (incl. VAT)'],
+  ['personalRevenue', 'Personal revenue AED'], ['businessRevenue', 'Business revenue AED'], ['personalDiscounts', 'Personal discounts AED'], ['businessDiscounts', 'Business discounts AED'], ['deliveryFees', 'Delivery fees AED'], ['revenue', 'Revenue AED (incl. VAT)'],
   ['cancelled', 'Cancelled'], ['refundedOrders', 'Refunded orders'], ['refunds', 'Refunds AED'], ['credits', 'Credits AED'], ['delivered', 'Delivered'], ['onTime', 'On time'], ['late', 'Late'], ['failed', 'Failed'],
   ['exceptions', 'Exceptions'], ['safety', 'Safety'], ['bakeryIssues', 'Bakery issues'], ['customerIssues', 'Customer/location issues'],
   ['loved', 'Loved it'], ['notForMe', 'Not for me']];
@@ -346,7 +346,7 @@ function Report({ data }) {
         <Tile label="Exceptions (safety)" value={`${t.exceptions} (${t.safety})`} />
         <Tile label="Loved it / Not for me" value={`${t.loved} / ${t.notForMe}`} />
       </div>
-      <p className="help" style={{ margin: 0 }}>Personal AED {t.personalRevenue}, Business AED {t.businessRevenue} ({t.businessBoxes} boxes, {t.businessOrders} orders), VAT included AED {vat(t.revenue).toFixed(2)}, Discounts given AED {t.discounts ?? 0}, Cancelled {t.cancelled}, Refunds AED {t.refunds} ({t.refundedOrders ?? 0} orders), Credits AED {t.credits}, {t.customers} customers</p>
+      <p className="help" style={{ margin: 0 }}>Personal AED {t.personalRevenue}, Business AED {t.businessRevenue} ({t.businessBoxes} boxes, {t.businessOrders} orders), VAT included AED {vat(t.revenue).toFixed(2)}, Discounts given AED {t.discounts ?? 0}, Delivery fees AED {t.deliveryFees ?? 0}, Cancelled {t.cancelled}, Refunds AED {t.refunds} ({t.refundedOrders ?? 0} orders), Credits AED {t.credits}, {t.customers} customers</p>
       <h2 className="h3">Daily snapshot</h2>
       <table className="ops-table">
         <thead><tr><th>Date</th><th>Boxes</th><th>Revenue</th><th>Delivered</th><th>On time</th><th>Late</th><th>Failed</th><th>Refunds</th><th>Exceptions</th><th>Feedback</th></tr></thead>

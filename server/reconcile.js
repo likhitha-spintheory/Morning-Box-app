@@ -39,10 +39,11 @@ function mismatches(kind, d) {
 /** The order's financial record (OPS §9, BKY §11). Business volume discounts are Morning Box's cost, not the bakery's. */
 function financeOf(kind, d) {
   const payment = kind === 'personal' ? d.price : d.total;
-  const discount = kind === 'business' ? (d.discount || 0) : 0;
+  const discount = d.discount || 0;
   const parts = kind === 'personal' ? (d.bakery_id ? [{ bakeryId: d.bakery_id, boxes: 1 }] : []) : (parse(d.allocation) || []);
   const boxes = kind === 'personal' ? 1 : d.people;
-  const payBase = kind === 'business' ? (d.gross ?? d.total) : d.price;
+  /* The bakery's share is of the food price before discounts; the delivery fee is Studio Nest's, never the bakery's. */
+  const payBase = d.gross ?? (kind === 'business' ? d.total : d.price - (d.delivery_fee || 0));
   const fulfilled = d.stage === 3 || (d.bakery_state && d.bakery_state !== 'Unable to Fulfil');
   const payout = Object.fromEntries(db.prepare('SELECT id, payout_pct FROM bakeries').all().map(b => [b.id, b.payout_pct]));
   const bakeryPayable = fulfilled ? parts.reduce((t, p) => t + payBase * (p.boxes / boxes) * (payout[p.bakeryId] ?? 60) / 100, 0) : 0;

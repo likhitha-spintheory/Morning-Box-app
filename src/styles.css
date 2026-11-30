@@ -630,3 +630,6 @@ body.has-tabbar .cookie-banner { bottom: calc(var(--tabbar-h) + 10px + var(--mb-
 /* The three choices stay the same size: side by side where they fit, stacked full width on phones. */
 .cookie-actions { display: flex; gap: 8px; }
 @media (max-width: 480px) { .cookie-actions { flex-direction: column; } .cookie-actions > button { flex: none !important; width: 100%; } }
+
+/* Launch delivery message: compact strip under the homepage entry buttons */
+.delivery-strip { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--sand-soft); color: var(--espresso); font-size: 14.5px; line-height: 1.35; }

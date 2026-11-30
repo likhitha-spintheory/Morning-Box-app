@@ -43,3 +43,15 @@ The drafts carry "Draft for review by UAE-qualified counsel"; that internal note
 ## Consent records
 
 Every choice is stored in `consent_log` (kind, value, version, date and time): terms acceptance at each new terms version, allergy/dietary consent and withdrawal, marketing opt-in/out, and device-storage choices (anonymous until signed in). The customer's history is included in "Download my data".
+
+## Added 30 Nov 2026: delivery fee and launch discounts (please confirm)
+
+Client decisions of 30 Nov and 1 Dec 2026, now in Terms §7 and the Refunds, Cancellations & Delivery Policy §1, §2, §5 and §6:
+
+1. **Delivery fee.** AED 3 per delivery day, including VAT where applicable, for personal and business orders and for door or reception delivery. Delivery is free when the day's food subtotal (with extras, before discounts) is above AED 100. Both numbers are set in Admin → Prices, and the legal text shows the current values.
+2. **Who charges it.** Studio Nest L.L.C-FZ (Morning Box) charges the fee in its own name, because it coordinates delivery. It is not part of the Partner Bakery's price, is never deducted from the bakery's share, and appears as a separate line on receipts and invoices. Counsel and the accountant should confirm this split (food sold by the bakery as principal, delivery by Studio Nest) and the VAT treatment.
+3. **Refunds.** The fee is refunded in full with a day cancelled before the cutoff, or with a delivery that fails on Morning Box's, the bakery's or the courier's side. Edits re-price the fee. Morning Box credit can pay it.
+4. **Discounts.** Each day gets only its highest automatic discount. Cancelling some days of a multi-day order recalculates the multi-day discount on the days kept, and the refund is reduced by the difference; it is never below zero, and the customer is never charged for cancelling.
+5. **Promotions permit.** Consumer discount campaigns and promo codes in Dubai may need a Dubai Economy & Tourism promotion permit. Please confirm whether Studio Nest needs one.
+
+Because the Terms changed, the terms version moved to 2026-11-30, and signed-in customers are asked to accept the new version.

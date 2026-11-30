@@ -1,3 +1,4 @@
+import { deliveryFeeFor } from './standards.js';
 /* ---------- Launch discounts (Morning Box Launch Discount Requirements v1.0, 25 Nov 2026) ----------
    One module for the app and the server, so the price shown is the price charged.
 
@@ -106,12 +107,19 @@ export function priceDay(basis, gross, { kind = 'personal', boxes = 1 } = {}) {
   return { gross: g, discount: round2(g - left), total: left, lines };
 }
 
+/** A priced day plus its delivery fee (Launch Delivery Requirements): `food` is after discounts, `total` is what the
+    day costs, food + delivery. The fee follows the food subtotal before discounts and is never discounted. */
+export function withDelivery(r, applies = true) {
+  const fee = applies ? deliveryFeeFor(r.gross) : 0;   // orders placed before the fee existed never get one
+  return { ...r, food: r.total, fee, total: round2(r.total + fee) };
+}
+
 /** The basis for every day of a new order, sorted by date. days: [{ date, gross, boxes }]. */
 function bases(kind, days, firstEligible, promo, auto) {
   const order = [...days].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   const first = firstOrderPct(kind, firstEligible);
   const multi = multiDayPct(kind, days.length);
-  return order.map((d, i) => ({ date: d.date, basis: { first: i === 0 ? first : 0, multi, auto, promo: promo || null, promoFixed: 0 } }));
+  return order.map((d, i) => ({ date: d.date, basis: { first: i === 0 ? first : 0, multi, auto, promo: promo || null, promoFixed: 0, delivery: true } }));
 }
 
 /** Spread a fixed AED promo over the days in date order, after their automatic discounts.
@@ -144,10 +152,10 @@ function build(kind, days, firstEligible, promo, auto) {
   else if (promo?.type === 'percent') capPercent(list, days, kind, promo);
   const priced = list.map(x => {
     const d = days.find(y => y.date === x.date);
-    return { date: x.date, basis: x.basis, ...priceDay(x.basis, d.gross, { kind, boxes: d.boxes }) };
+    return withDelivery({ date: x.date, basis: x.basis, ...priceDay(x.basis, d.gross, { kind, boxes: d.boxes }) });
   });
   const sum = k => round2(priced.reduce((t, d) => t + d[k], 0));
-  return { days: priced, gross: sum('gross'), discount: sum('discount'), total: sum('total') };
+  return { days: priced, gross: sum('gross'), discount: sum('discount'), food: sum('food'), fee: sum('fee'), total: sum('total') };
 }
 
 /**
@@ -190,8 +198,8 @@ export { pctText };
 /**
  * Partial cancellation (client decision, 30 Nov 2026): the multi-day discount of the days left is
  * re-calculated for their new number, and the refund of the cancelled day is reduced by what they lose.
- * days: every day of the order, [{ date, gross, boxes, basis, total, discount, refund, cancelled }]
- * (total = what the day costs now). Returns { refund, clawback, changes: [{ date, total, discount, lines, basis }] }.
+ * days: every day of the order, [{ date, gross, boxes, basis, total, discount, fee, refund, cancelled }]
+ * (total = what the day costs now, including its delivery fee `fee`, which is refunded in full). Returns { refund, clawback, changes: [{ date, total, discount, lines, basis }] }.
  * Days already refunded keep their price. The clawback never exceeds the cancelled day's refund
  * (nothing is charged on a cancellation); when it would, each day's increase is scaled down.
  */
@@ -203,7 +211,8 @@ export function cancelEffect(kind, days, date) {
   const raised = left.filter(d => d.basis && d.basis.auto !== false && (d.basis.multi || 0) > rate && !(d.refund > 0)).map(d => {
     const basis = { ...d.basis, multi: Math.min(d.basis.multi || 0, rate) };
     const r = priceDay(basis, d.gross, { kind, boxes: d.boxes });
-    return { date: d.date, basis, before: d.total, ...r, up: round2(r.total - d.total) };
+    const fee = d.fee || 0;
+    return { date: d.date, basis, before: d.total, ...r, fee, total: round2(r.total + fee), up: round2(r.total + fee - d.total) };
   }).filter(x => x.up > 0);
   const wanted = round2(raised.reduce((t, x) => t + x.up, 0));
   if (!wanted) return { refund: due, clawback: 0, changes: [] };
@@ -214,7 +223,7 @@ export function cancelEffect(kind, days, date) {
     taken = round2(taken + up);
     if (scale === 1) return { date: x.date, total: x.total, discount: x.discount, lines: x.lines, basis: x.basis };
     /* Only part of the loss can come off this refund: the day keeps the rest of its discount. */
-    const total = round2(x.before + up), discount = round2(x.gross - total);
+    const total = round2(x.before + up), discount = round2(x.gross + x.fee - total);
     const lines = discount > 0 ? [{ kind: 'multi', label: LABELS.multi, amount: discount }] : [];
     return { date: x.date, total, discount, lines, basis: x.basis };
   });

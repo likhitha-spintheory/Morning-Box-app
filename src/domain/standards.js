@@ -142,7 +142,18 @@ export const ADDON_PRICES = {                                     // AED, indica
   pastry: { 'Plain Croissant': 11, 'Cheese Croissant': 13, 'Pain au Chocolat': 13, 'Fruit Danish': 14, 'Gluten-Free Blueberry Muffin': 15 /* SAMPLE */ }
 };
 
-export const DELIVERY_FEE = 0;        // included in MVP pricing, indicative
+/* Launch Delivery Requirements v1.0 (client confirmed 1 Dec 2026): a fee per scheduled delivery day, the same for
+   Door and Reception, Personal and Business. Free when that day's food subtotal (with extras, before discounts)
+   is above the threshold. Charged by Studio Nest (Morning Box), never deducted from the bakery's share.
+   VAT-inclusive; never discounted; refunded with a cancelled or failed day. Both numbers are set in Admin → Prices. */
+export const DELIVERY = { fee: 3, freeOver: 100 };
+export const DELIVERY_FEE = DELIVERY.fee;   // older imports
+/** The delivery fee for one day, from its food subtotal before discounts. */
+export const deliveryFeeFor = foodGross => (Math.round(foodGross * 100) / 100 > DELIVERY.freeOver ? 0 : DELIVERY.fee);
+/** The customer-facing message, always from the current Admin settings. */
+export const deliveryMessage = () => (DELIVERY.fee > 0
+  ? `Only AED ${DELIVERY.fee} for delivery. Free delivery on daily orders over AED ${DELIVERY.freeOver}.`
+  : 'Free delivery on every order.');
 
 /* Volume discount tiers moved to the launch discounts (src/domain/discounts.js, Admin → Discounts). */
 export const volumeDiscount = qty => volumePct('business', qty);
@@ -157,7 +168,8 @@ export const pricingSnapshot = () => ({
   indicative: PRICING.indicative,
   priceLevels: { ...PRICE_LEVELS },
   sizeAdjustment: { ...SIZE_ADJUSTMENT },
-  addons: { bread: Object.fromEntries(Object.entries(ADDON_PRICES.breads).map(([id, b]) => [id, { ...b }])), pastry: { ...ADDON_PRICES.pastry } }
+  addons: { bread: Object.fromEntries(Object.entries(ADDON_PRICES.breads).map(([id, b]) => [id, { ...b }])), pastry: { ...ADDON_PRICES.pastry } },
+  delivery: { ...DELIVERY }
 });
 export const DEFAULT_PRICING = pricingSnapshot();
 /** Bread prices per bread id. A saved/legacy { half, whole } (one price for every bread) is expanded to each bread. */
@@ -180,6 +192,8 @@ export function applyPricing(p) {
   for (const id of Object.keys(ADDON_PRICES.breads)) for (const k of ['half', 'whole']) if (Number.isFinite(bread[id]?.[k])) ADDON_PRICES.breads[id][k] = bread[id][k];
   for (const k of ['half', 'whole']) ADDON_PRICES.bread[k] = Math.min(...Object.values(ADDON_PRICES.breads).map(b => b[k]));
   for (const k of Object.keys(ADDON_PRICES.pastry)) if (Number.isFinite(p.addons?.pastry?.[k])) ADDON_PRICES.pastry[k] = p.addons.pastry[k];
+  if (Number.isFinite(p.delivery?.fee)) DELIVERY.fee = p.delivery.fee;
+  if (Number.isFinite(p.delivery?.freeOver)) DELIVERY.freeOver = p.delivery.freeOver;
 }
 
 export const fmtAED = n =>

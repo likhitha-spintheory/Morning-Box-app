@@ -8,7 +8,7 @@ import {
   recommendDay, unsafeComponents, stillOffered
 } from '../../domain/app.js';
 import { useOrder, Loading, usePruneExpired } from '../../state/orders.jsx';
-import { PRICING, areaFor } from '../../domain/standards.js';
+import { PRICING, areaFor, deliveryMessage, DELIVERY } from '../../domain/standards.js';
 import { priceOrder, aed, round2 } from '../../domain/discounts.js';
 import { DiscountLines, Savings, PromoField } from '../../components/Discounts.jsx';
 import { CONSENT } from '../../legal/documents.js';
@@ -553,7 +553,8 @@ export function ReviewPay() {
                 </span>
                 <span className="stack" style={{ alignItems: 'flex-end', gap: 0, flex: 'none' }}>
                   {prices[k].discount > 0 && <s className="xs" style={{ color: 'var(--text-3)' }}>AED {aed(prices[k].gross)}</s>}
-                  <span className="money" style={{ fontSize: 17 }}>AED {aed(prices[k].total)}</span>
+                  <span className="money" style={{ fontSize: 17 }}>AED {aed(prices[k].food)}</span>
+                  {prices[k].fee === 0 && <span className="xs" style={{ color: 'var(--ok)' }}>Free delivery</span>}
                 </span>
               </div>
             );
@@ -562,7 +563,8 @@ export function ReviewPay() {
         <section className="card stack gap-12" style={{ padding: 20 }}>
           <div className="sr"><span className="help">Breakfasts &amp; extras</span><span>AED {aed(gross)}</span></div>
           <DiscountLines days={priced.days} />
-          <div className="sr"><span className="help">Delivery</span><span>Included</span></div>
+          <div className="sr"><span className="help">Delivery</span><span>{priced.fee > 0 ? `AED ${aed(priced.fee)}` : 'Free'}</span></div>
+          <span className="xs" style={{ marginTop: -6 }}>{priced.fee > 0 ? deliveryMessage() : 'Free delivery: every morning in this order is over AED ' + DELIVERY.freeOver + '.'}</span>
           {creditUsed > 0 && <div className="sr"><span className="help">Morning Box credit</span><span>− AED {aed(creditUsed)}</span></div>}
           <hr className="divider" />
           <div className="sr" style={{ fontSize: 22, fontWeight: 700 }}><span>Total</span><span>AED {aed(payTotal - creditUsed)}</span></div>

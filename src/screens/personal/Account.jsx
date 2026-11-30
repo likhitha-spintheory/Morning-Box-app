@@ -1,4 +1,4 @@
-import { priceDay, dayDiscountText, cancelEffect, aed } from '../../domain/discounts.js';
+import { priceDay, dayDiscountText, cancelEffect, aed, withDelivery } from '../../domain/discounts.js';
 import { useEffect, useState } from 'react';
 import { get, post, put, patch, del, setToken, goToPayment, signIn } from '../../api.js';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -486,6 +486,7 @@ export function OrderDay() {
 
         <section className="card stack gap-10" style={{ padding: 20 }}>
           <div className="row"><span className="strong" style={{ fontSize: 17 }}>{boxName(day.cfg)}, {canChooseSize(day.cfg) ? sizeLabel(day.cfg.size) : 'Standard'}</span><Money value={price.total} /></div>
+          {day.deliveryFee > 0 && !day.cancelled && <span className="xs">Includes AED {aed(day.deliveryFee)} delivery</span>}
           {day.discount > 0 && !day.cancelled && <span className="xs" style={{ color: 'var(--ok)' }}>{dayDiscountText(day.discountLines)}: you saved AED {aed(day.discount)} (was AED {aed(day.gross)})</span>}
           <span className="help" style={{ fontSize: 15 }}>{day.cfg.components.map(componentName).join(', ')}{day.cfg.addons.length ? ` + ${extrasText(day.cfg.addons)}` : ''}</span>
           {containsAllergens(day.cfg).length > 0 && <span className="xs">Contains: {containsAllergens(day.cfg).join(', ')} <InfoTip label="About allergens">Prepared in a kitchen that handles other allergens, so traces can’t be ruled out. <Link to="/legal/allergens" className="link" style={{ color: 'inherit' }}>Allergen information</Link></InfoTip></span>}
@@ -571,9 +572,10 @@ export function EditMorning() {
 
   const noSafe = !draft.cfg;
   /* The morning keeps the discounts it was ordered with (src/domain/discounts.js). */
-  const price = noSafe ? { total: 0 } : priceDay(day.discountBasis, dayPrice(draft.cfg, state.profile).total);
+  /* …plus the delivery fee for the new food subtotal (orders placed before the fee existed never get one). */
+  const price = noSafe ? { total: 0 } : withDelivery(priceDay(day.discountBasis, dayPrice(draft.cfg, state.profile).total), !!day.discountBasis?.delivery);
   /* Cancelling re-calculates the multi-day discount of the other mornings; the refund is reduced by what they lose. */
-  const cancelFx = cancelEffect('personal', order.days.map(d => ({ date: d.date, gross: d.gross, boxes: 1, basis: d.discountBasis, total: d.price, discount: d.discount, refund: d.refund || 0, cancelled: d.cancelled })), date);
+  const cancelFx = cancelEffect('personal', order.days.map(d => ({ date: d.date, gross: d.gross, boxes: 1, basis: d.discountBasis, total: d.price, discount: d.discount, fee: d.deliveryFee || 0, refund: d.refund || 0, cancelled: d.cancelled })), date);
   const groups = addonGroups(state.profile);
   const pastry = groups.find(g => g.id === 'pastry');
   const bread = groups.find(g => g.id === 'bread');
@@ -783,7 +785,7 @@ export function EditMorning() {
         <ErrorBanner>{error}</ErrorBanner>
       </main>
       <Footer sheet compact>
-        {!noSafe && <span className="price-sum"><span className="sm">This morning</span><span className="total">AED {aed(price.total)}</span></span>}
+        {!noSafe && <span className="price-sum"><span className="sm">{price.fee > 0 ? `Incl. AED ${aed(price.fee)} delivery` : 'Free delivery'}</span><span className="total">AED {aed(price.total)}</span></span>}
         <button className="btn" disabled={busy || noSafe} onClick={save}>{busy ? 'Saving…' : 'Save changes'}</button>
       </Footer>
     </Screen>

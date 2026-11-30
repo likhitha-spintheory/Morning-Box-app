@@ -9,6 +9,9 @@ const { createApp } = await import('../server/app.js');
 const { db } = await import('../server/db.js');
 const { orderableDates, isoDate } = await import('../src/domain/standards.js');
 const { recommendDay } = await import('../src/domain/app.js');
+/* These tests are about discounts alone: no delivery fee here (tests/delivery.test.js covers it). */
+const { DELIVERY } = await import('../src/domain/standards.js');
+DELIVERY.fee = 0;
 const { priceOrder, priceDay, applyDiscounts, DEFAULT_DISCOUNTS, discountSummary, cancelEffect, round2 } = await import('../src/domain/discounts.js');
 
 let server, base;

@@ -110,12 +110,13 @@ opsRouter.get('/report', (req, res) => {
   const FULFIL = `SUM(stage = 3 AND cancelled = 0) AS delivered, SUM(stage = 3 AND cancelled = 0 AND late = 0) AS onTime,
       SUM(cancelled = 0 AND late = 1) AS late, SUM(cancelled = 0 AND (delivery_state = 'Failed' OR bakery_state = 'Unable to Fulfil')) AS failed`;
   const personal = db.prepare(`SELECT date, SUM(cancelled = 0) AS mornings, SUM(CASE WHEN cancelled = 0 THEN price ELSE 0 END) AS revenue,
-      SUM(CASE WHEN cancelled = 0 THEN discount ELSE 0 END) AS discounts, SUM(cancelled) AS cancelled, SUM(CASE WHEN cancelled = 1 THEN COALESCE(NULLIF(refund, 0), price) ELSE refund END) AS refunds,
+      SUM(CASE WHEN cancelled = 0 THEN discount ELSE 0 END) AS discounts, SUM(CASE WHEN cancelled = 0 THEN delivery_fee ELSE 0 END) AS fees, SUM(cancelled) AS cancelled, SUM(CASE WHEN cancelled = 1 THEN COALESCE(NULLIF(refund, 0), price) ELSE refund END) AS refunds,
       SUM(cancelled = 1 OR refund > 0) AS refundedOrders,
       ${FULFIL}, SUM(feedback = 'Loved it') AS loved, SUM(feedback = 'Not for me') AS notForMe
     FROM order_days WHERE date BETWEEN ? AND ? GROUP BY date`).all(from, to);
   const business = db.prepare(`SELECT date, SUM(cancelled = 0) AS orders, SUM(CASE WHEN cancelled = 0 THEN people ELSE 0 END) AS boxes,
       SUM(CASE WHEN cancelled = 0 THEN total ELSE 0 END) AS revenue, SUM(CASE WHEN cancelled = 0 THEN discount ELSE 0 END) AS discounts,
+      SUM(CASE WHEN cancelled = 0 THEN delivery_fee ELSE 0 END) AS fees,
       SUM(cancelled) AS cancelled, SUM(refund) AS refunds, SUM(refund > 0) AS refundedOrders, ${FULFIL}
     FROM business_days WHERE date BETWEEN ? AND ? GROUP BY date`).all(from, to);
   const credits = db.prepare(`SELECT substr(ref, -10) AS date, SUM(amount) AS n FROM customer_credits WHERE substr(ref, -10) BETWEEN ? AND ? GROUP BY date`).all(from, to);
@@ -134,7 +135,7 @@ opsRouter.get('/report', (req, res) => {
     return {
       date, personalMornings: p.mornings || 0, businessOrders: b.orders || 0, businessBoxes: b.boxes || 0,
       boxes: (p.mornings || 0) + (b.boxes || 0), revenue: (p.revenue || 0) + (b.revenue || 0),
-      personalRevenue: p.revenue || 0, businessRevenue: b.revenue || 0, businessDiscounts: b.discounts || 0, personalDiscounts: p.discounts || 0, discounts: (p.discounts || 0) + (b.discounts || 0),
+      personalRevenue: p.revenue || 0, businessRevenue: b.revenue || 0, businessDiscounts: b.discounts || 0, personalDiscounts: p.discounts || 0, discounts: (p.discounts || 0) + (b.discounts || 0), deliveryFees: (p.fees || 0) + (b.fees || 0),
       cancelled: (p.cancelled || 0) + (b.cancelled || 0), refunds: (p.refunds || 0) + (b.refunds || 0), refundedOrders: (p.refundedOrders || 0) + (b.refundedOrders || 0), credits: credits.find(c => c.date === date)?.n || 0,
       delivered: (p.delivered || 0) + (b.delivered || 0), onTime: (p.onTime || 0) + (b.onTime || 0), late: (p.late || 0) + (b.late || 0), failed: (p.failed || 0) + (b.failed || 0),
       exceptions: ex(), safety: ex('Safety'), bakeryIssues: ex('Bakery'), customerIssues: ex('Customer/Location'),
@@ -150,7 +151,7 @@ opsRouter.get('/report', (req, res) => {
       const parts = kind === 'personal' ? (d.bakery_id ? [{ bakeryId: d.bakery_id, boxes: 1 }] : []) : (parse(d.allocation) || []);
       const ready = rbBy(d.date, d.window, parts[0]?.bakeryId);
       const picked = d.picked_up_at ? new Date(d.picked_up_at) : null;
-      all.push({ kind, d, parts, price: d[price], payBase: kind === 'business' ? (d.gross ?? d.total) : d.price, boxes: kind === 'personal' ? 1 : d.people,
+      all.push({ kind, d, parts, price: d[price], payBase: d.gross ?? (kind === 'business' ? d.total : d.price - (d.delivery_fee || 0)), boxes: kind === 'personal' ? 1 : d.people,
         readyOnTime: d.ready_at ? new Date(d.ready_at) <= ready : null, pickupLate: picked ? picked > new Date(ready.getTime() + 15 * 60e3) : null,
         issues: db.prepare(`SELECT reason FROM customer_issues WHERE order_id = ? AND date = ?`).all(d.order_id, d.date).map(x => x.reason),
         refunds: (d.refund || 0) });
@@ -183,7 +184,8 @@ opsRouter.get('/report', (req, res) => {
   for (const x of all) {
     const fulfilled = x.d.stage === 3 || (x.d.bakery_state && x.d.bakery_state !== 'Unable to Fulfil');
     /* Bakery payable: each bakery's share of the breakfast price at its agreed payout percentage (BKY §11).
-       Business volume discounts are Morning Box's cost, not the bakery's: payable uses the price before discount. */
+       Discounts are Morning Box's cost, not the bakery's: payable uses the food price before discounts. The delivery fee
+       is Studio Nest's (Launch Delivery Requirements): it is never part of the bakery's share. */
     const payable = fulfilled ? x.parts.reduce((t, p) => t + x.payBase * (p.boxes / x.boxes) * (payout[p.bakeryId] ?? 60) / 100, 0) : 0;
     finance.payments += x.price; finance.refunds += x.refunds; finance.bakeryPayable += payable; finance.deliveryCost += fulfilled ? deliveryCost : 0;
   }
@@ -236,7 +238,7 @@ opsRouter.get('/report', (req, res) => {
   }
   res.json({
     from, to, days, vatRate: VAT_RATE, partners, finance, completed, kpis, reconciliation,
-    totals: { boxes: sum('boxes'), revenue: sum('revenue'), personalRevenue: sum('personalRevenue'), businessRevenue: sum('businessRevenue'), cancelled: sum('cancelled'), refunds: sum('refunds'), credits: sum('credits'), discounts: sum('discounts'),
+    totals: { boxes: sum('boxes'), revenue: sum('revenue'), personalRevenue: sum('personalRevenue'), businessRevenue: sum('businessRevenue'), cancelled: sum('cancelled'), refunds: sum('refunds'), credits: sum('credits'), discounts: sum('discounts'), deliveryFees: sum('deliveryFees'),
       delivered: sum('delivered'), onTime: sum('onTime'), late: sum('late'), failed: sum('failed'), exceptions: sum('exceptions'), safety: sum('safety'),
       loved: sum('loved'), notForMe: sum('notForMe'), refundedOrders: sum('refundedOrders'), businessBoxes: sum('businessBoxes'), businessOrders: sum('businessOrders'),
       customers: db.prepare(`SELECT COUNT(DISTINCT o.user_id) AS n FROM order_days d JOIN orders o ON o.id = d.order_id WHERE d.date BETWEEN ? AND ? AND d.cancelled = 0`).get(from, to).n }

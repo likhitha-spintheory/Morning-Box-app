@@ -12,9 +12,10 @@ import { Loading } from '../../state/orders.jsx';
 
 const SHOW_DEMO = import.meta.env.DEV || import.meta.env.VITE_DEMO === '1';
 import { businessModels, morningBoxMix, resolveSpecial, priceBusinessDay } from '../../domain/engine.js';
-import { priceOrder, dayDiscountText, priceDay as discPriceDay, pctText, DISCOUNTS, aed, cancelEffect, cancelManyEffect } from '../../domain/discounts.js';
+import { deliveryFeeFor, deliveryMessage, DELIVERY } from '../../domain/standards.js';
+import { withDelivery, priceOrder, dayDiscountText, priceDay as discPriceDay, pctText, DISCOUNTS, aed, cancelEffect, cancelManyEffect } from '../../domain/discounts.js';
 /** An order's days in the shape the discount rules use. */
-const bizDays = order => order.days.map(d => ({ date: d.date, gross: d.gross, boxes: d.people, basis: d.discountBasis, total: d.total, discount: d.discount, refund: d.cancelled ? d.refund : (d.refund || 0), cancelled: d.cancelled }));
+const bizDays = order => order.days.map(d => ({ date: d.date, gross: d.gross, boxes: d.people, basis: d.discountBasis, total: d.total, discount: d.discount, fee: d.deliveryFee || 0, refund: d.cancelled ? d.refund : (d.refund || 0), cancelled: d.cancelled }));
 import { DiscountLines, Savings, PromoField } from '../../components/Discounts.jsx';
 import { recipeById, describe, priceLevel } from '../../domain/recipes.js';
 import { COMPONENTS } from '../../domain/library.js';
@@ -142,8 +143,10 @@ function DayBoxes({ lines, specials, onChange, max = MAX_PEOPLE }) {
 /** Price one day from serializable lines and specials. */
 function priceDay(lines, specials) {
   const p = priceBusinessDay(lines.filter(l => l.qty > 0).map(hydrateLine), specials.map(s => resolveSpecial(s, 'regular')));
-  const discount = Math.round(p.discount);
-  return { ...p, gross: Math.round(p.gross), discount, total: Math.round(p.total),
+  const discount = Math.round(p.discount * 100) / 100;
+  const food = Math.round(p.total * 100) / 100;
+  const fee = deliveryFeeFor(p.gross);   // per delivery day, from the food subtotal before discounts
+  return { ...p, gross: Math.round(p.gross * 100) / 100, discount, food, fee, total: Math.round((food + fee) * 100) / 100,
     lines: discount > 0 ? [{ kind: 'volume', label: 'Volume discount', pct: p.discountPct, amount: discount }] : [] };
 }
 
@@ -217,6 +220,7 @@ function PriceSummary({ price, people, hint }) {
       {(price.lines || []).map(l => (
         <div key={l.kind} className="sr" style={{ color: 'var(--ok)' }}><span>{l.label}{l.pct ? ` (${pctText(l.pct)})` : ''}</span><span className="money">− AED {aed(l.amount)}</span></div>
       ))}
+      <div className="sr"><span>Delivery</span><span className="money">{price.fee > 0 ? `AED ${aed(price.fee)}` : 'Free'}</span></div>
       <hr className="divider" />
       <div className="sr total"><span>Per day</span><span>AED {aed(price.total)}</span></div>
       {hint && (DISCOUNTS.firstOrder.enabled || DISCOUNTS.multiDay.enabled) && <span className="xs">First-order and multi-day discounts are checked at review. Each day gets the highest discount it qualifies for.</span>}
@@ -279,7 +283,7 @@ function downloadInvoice(order) {
 <body><h1>Morning Box order summary</h1><p>Order ${esc(order.id)}<br>Placed ${esc(dateInfo(serverDateIso(order.createdAt)).label)}</p>
 <p><b>Billed to:</b> ${esc(inv.billingName || order.company)}<br>${esc(inv.address || '')}${inv.trn ? `<br>TRN ${esc(inv.trn)}` : ''}${inv.po ? `<br>PO number: ${esc(inv.po)}` : ''}</p>
 <table><thead><tr><th>Date</th><th>Headcount</th><th>Breakfasts</th><th style="text-align:right">Amount</th></tr></thead><tbody>${rows}</tbody></table>
-<p style="text-align:right"><b>Total: AED ${esc(order.total)}</b><br>Delivery included</p><p style="font-size:12px">Saved offline. This summary is not a tax invoice. Download the invoice again when you’re back online.</p></body></html>`;
+<p style="text-align:right"><b>Total: AED ${esc(aed(order.total))}</b><br>${order.days.some(d => !d.cancelled && d.deliveryFee) ? `Includes delivery fees charged by Studio Nest (Morning Box)` : 'Free delivery'}</p><p style="font-size:12px">Saved offline. This summary is not a tax invoice. Download the invoice again when you’re back online.</p></body></html>`;
   const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
   const a = document.createElement('a');
   a.href = url; a.download = `MorningBox-Order-${order.id}.html`;
@@ -1319,17 +1323,19 @@ export function BizReview() {
             <span className="sm" style={{ color: 'var(--espresso)' }}>{d.people} people, {windowLabel(d.window)}</span>
             <span className="xs">{linesText(d.lines) || 'No general breakfasts'}</span>
             {d.specials.length > 0 && <span className="xs"><Icon name="shield" size={12} stroke={2} style={{ verticalAlign: '-2px', marginRight: 4 }} />Special × {sum(d.specials)}: {d.specials.map(s => `${specialText(s)} × ${s.qty}`).join(', ')}</span>}
+            <span className="xs" style={d.priced.fee === 0 ? { color: 'var(--ok)' } : undefined}>{d.priced.fee === 0 ? 'Free delivery' : `Delivery AED ${aed(d.priced.fee)}`}</span>
             <span className="xs">{(d.delivery || dl).building}, {(d.delivery || dl).office}, {areaFor((d.delivery || dl).area || dl.area)}, {(d.delivery || dl).contact}, {fmtMobile(mobileDigits((d.delivery || dl).mobile))}</span>
             <div className="sr">
               <span className="xs" style={d.priced.discount ? { color: 'var(--ok)' } : undefined}>{d.priced.discount ? `${dayDiscountText(d.priced.lines)}: − AED ${aed(d.priced.discount)}` : ''}</span>
-              <span className="money" style={{ flex: 'none' }}>{d.priced.discount > 0 && <s className="xs" style={{ color: 'var(--text-3)', marginRight: 6 }}>{aed(d.priced.gross)}</s>}AED {aed(d.priced.total)}</span>
+              <span className="money" style={{ flex: 'none' }}>{d.priced.discount > 0 && <s className="xs" style={{ color: 'var(--text-3)', marginRight: 6 }}>{aed(d.priced.gross)}</s>}AED {aed(d.priced.food)}</span>
             </div>
           </section>
         ))}
         <section className="panel">
           <div className="sr"><span>Breakfast total</span><span className="money">AED {aed(gross)}</span></div>
           <DiscountLines days={priced.days} />
-          <div className="sr"><span>Delivery</span><span>Included</span></div>
+          <div className="sr"><span>Delivery</span><span>{priced.fee > 0 ? `AED ${aed(priced.fee)}` : 'Free'}</span></div>
+          <span className="xs" style={{ marginTop: -4 }}>{priced.fee > 0 ? deliveryMessage() : `Free delivery: every day in this order is over AED ${DELIVERY.freeOver}.`}</span>
           <hr className="divider" />
           <div className="sr total"><span>Final total</span><span>AED {aed(payTotal)}</span></div>
           <Savings amount={priced.discount} />
@@ -1592,8 +1598,8 @@ function DayEditor({ order, day, set, signedIn }) {
     || JSON.stringify(specials.map(x => [x.dietary, x.allergies, x.size || 'regular', x.qty])) !== JSON.stringify(day.specials.map(x => [x.dietary, x.allergies, x.size || 'regular', x.qty]));
   /* The day keeps the discounts it was ordered with; the volume tier follows the new headcount. */
   const listPrice = priceDay(lines, specials);
-  const kept = discPriceDay(day.discountBasis, listPrice.gross, { kind: 'business', boxes: listPrice.boxes });
-  const price = { ...listPrice, discount: kept.discount, total: kept.total, lines: kept.lines };
+  const kept = withDelivery(discPriceDay(day.discountBasis, listPrice.gross, { kind: 'business', boxes: listPrice.boxes }), !!day.discountBasis?.delivery);
+  const price = { ...listPrice, discount: kept.discount, food: kept.food, fee: kept.fee, total: kept.total, lines: kept.lines };
   const dayCancel = cancelEffect('business', bizDays(order), day.date);
   const contactOk = contact.building.trim() && contact.office.trim() && contact.contact.trim() && /^5\d{8}$/.test(mobileDigits(contact.mobile));
   /* A window is offered only if it can take this day's headcount (its own boxes don't count against it). */
