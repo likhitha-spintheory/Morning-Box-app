@@ -1,3 +1,4 @@
+import { TermsNotice } from '../../components/TermsNotice.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -5,7 +6,7 @@ import {
 } from '../../components/ui.jsx';
 import { useStore, emptyBusiness, normalizeBusiness } from '../../state/store.jsx';
 import { get, post, patch, del, download, applySession, ownerOf, setToken, resetPersonal, newIdempotencyKey, track, goToPayment, signIn } from '../../api.js';
-import { pastedCode, enteredDigits, Agreement, OffersOptIn } from '../personal/Checkout.jsx';
+import { pastedCode, enteredDigits, Agreement, useAgreed, RefundsLink, OffersOptIn } from '../personal/Checkout.jsx';
 import { placeProblem } from '../../domain/places.js';
 import { useConfig, closedOn } from '../../state/config.js';
 import { Loading } from '../../state/orders.jsx';
@@ -283,7 +284,7 @@ function downloadInvoice(order) {
 <body><h1>Morning Box order summary</h1><p>Order ${esc(order.id)}<br>Placed ${esc(dateInfo(serverDateIso(order.createdAt)).label)}</p>
 <p><b>Billed to:</b> ${esc(inv.billingName || order.company)}<br>${esc(inv.address || '')}${inv.trn ? `<br>TRN ${esc(inv.trn)}` : ''}${inv.po ? `<br>PO number: ${esc(inv.po)}` : ''}</p>
 <table><thead><tr><th>Date</th><th>Headcount</th><th>Breakfasts</th><th style="text-align:right">Amount</th></tr></thead><tbody>${rows}</tbody></table>
-<p style="text-align:right"><b>Total: AED ${esc(aed(order.total))}</b><br>${order.days.some(d => !d.cancelled && d.deliveryFee) ? `Includes delivery fees charged by Studio Nest (Morning Box)` : 'Free delivery'}</p><p style="font-size:12px">Saved offline. This summary is not a tax invoice. Download the invoice again when you’re back online.</p></body></html>`;
+<p style="text-align:right"><b>Total: AED ${esc(aed(order.total))}</b><br>${order.days.some(d => !d.cancelled && d.deliveryFee) ? `Includes AED ${esc(aed(order.days.reduce((t, d) => t + (d.cancelled ? 0 : d.deliveryFee || 0), 0)))} delivery` : 'Free delivery'}</p><p style="font-size:12px">Saved offline. This summary is not a tax invoice. Download the invoice again when you’re back online.</p></body></html>`;
   const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
   const a = document.createElement('a');
   a.href = url; a.download = `MorningBox-Order-${order.id}.html`;
@@ -365,6 +366,7 @@ export function BizWelcome() {
         <div className="stack gap-8">
           <h1 className="h-display">{user ? `Welcome back, ${user.firstName}` : 'Group & Business Breakfast'}</h1>
         </div>
+        <TermsNotice session={state.session} />
 
         {next && (
           <Link to={`/business/orders/${next.o.id}`} className="dark-band" style={{ textDecoration: 'none' }}>
@@ -1068,6 +1070,7 @@ export function BizAccount() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [wait, setWait] = useState(0);
+  const [agreed, setAgreed] = useAgreed();
   const refs = useRef([]);
   useEffect(() => {
     if (wait <= 0) return undefined;
@@ -1111,7 +1114,7 @@ export function BizAccount() {
   const target = byEmail ? { email: email.trim() } : { mobile: digits };
   const sendCode = () => {
     setTouched(true);
-    if (byEmail ? !mailOk : !mobileOk) return;
+    if ((byEmail ? !mailOk : !mobileOk) || !agreed) return;
     run(async () => {
       await post('/auth/otp', target);
       setSent(true); setWait(30); setCode(['', '', '', '', '', '']);
@@ -1239,9 +1242,8 @@ export function BizAccount() {
         {signedIn
           ? <button className="btn" disabled={busy} onClick={continueSignedIn}>{busy ? 'Saving…' : 'Continue'}</button>
           : !sent
-            ? <button className="btn" disabled={busy} onClick={sendCode}>{busy ? 'Sending…' : 'Send code'}</button>
+            ? <><Agreement checked={agreed} onChange={setAgreed} /><button className="btn" disabled={busy || !agreed} onClick={sendCode}>{busy ? 'Sending…' : 'Send code'}</button></>
             : <button className="btn" disabled={busy || code.join('').length < 6} onClick={verify}>{busy ? 'Verifying…' : 'Verify & Continue'}</button>}
-        <Agreement className="xs center" style={{ fontSize: undefined }} />
       </Footer>
     </Screen>
   );
@@ -1363,6 +1365,7 @@ export function BizReview() {
           )}
         </section>}
         <p className="xs" style={{ margin: 0 }}>Free changes until 9:00 PM the night before.</p>
+        <RefundsLink />
         {SHOW_DEMO && <span className="demo-note">Development build: no payment is taken.</span>}
       </main>
       <Footer>

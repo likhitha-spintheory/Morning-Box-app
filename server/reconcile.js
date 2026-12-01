@@ -42,7 +42,7 @@ function financeOf(kind, d) {
   const discount = d.discount || 0;
   const parts = kind === 'personal' ? (d.bakery_id ? [{ bakeryId: d.bakery_id, boxes: 1 }] : []) : (parse(d.allocation) || []);
   const boxes = kind === 'personal' ? 1 : d.people;
-  /* The bakery's share is of the food price before discounts; the delivery fee is Studio Nest's, never the bakery's. */
+  /* The bakery's share is of the food price before discounts; the delivery fee is never the bakery's. */
   const payBase = d.gross ?? (kind === 'business' ? d.total : d.price - (d.delivery_fee || 0));
   const fulfilled = d.stage === 3 || (d.bakery_state && d.bakery_state !== 'Unable to Fulfil');
   const payout = Object.fromEntries(db.prepare('SELECT id, payout_pct FROM bakeries').all().map(b => [b.id, b.payout_pct]));

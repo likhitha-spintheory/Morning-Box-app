@@ -33,10 +33,27 @@ const replan = (day, profile) => {
 /** Terms and Privacy open in the app; a hosted version (VITE_TERMS_URL / VITE_PRIVACY_URL) can replace them. */
 const TERMS_URL = import.meta.env.VITE_TERMS_URL || '';
 const PRIVACY_URL = import.meta.env.VITE_PRIVACY_URL || '';
-export function Agreement({ className = 'help center', style }) {
-  const a = (url, to, label) => (url ? <a href={url} target="_blank" rel="noopener noreferrer">{label}</a> : <Link to={to} className="link-hit" style={{ color: 'inherit', textDecoration: 'underline', textUnderlineOffset: 3 }}>{label}</Link>);
-  /* Legal pack B3, word for word. */
-  return <p className={className} style={{ margin: 0, fontSize: 15, ...style }}>By continuing, you agree to the {a(TERMS_URL, '/legal/terms', 'Terms of Service')} and {a('', '/legal/refunds', 'Refunds, Cancellations & Delivery Policy')}, and confirm you are 18 or older. Read how we use your data in our {a(PRIVACY_URL, '/legal/privacy', 'Privacy Policy')}.</p>;
+const legalLink = (url, to, label) => (url ? <a href={url} target="_blank" rel="noopener noreferrer" className="link">{label}</a> : <Link to={to} className="link">{label}</Link>);
+/* The tick survives a trip to the Terms page and back (same tab session only). */
+const AGREED_KEY = 'mb.agreed';
+export function useAgreed() {
+  const [agreed, setAgreed] = useState(() => { try { return sessionStorage.getItem(AGREED_KEY) === '1'; } catch { return false; } });
+  const set = v => { setAgreed(v); try { v ? sessionStorage.setItem(AGREED_KEY, '1') : sessionStorage.removeItem(AGREED_KEY); } catch {} };
+  return [agreed, set];
+}
+/** Sign-in agreement: one unticked box (Terms + 18 or older); the Privacy Policy is a notice, not something to agree to.
+    The Terms link to the Refunds, Cancellations & Delivery Policy, which is also linked next to Pay. */
+export function Agreement({ checked, onChange }) {
+  return (
+    <label className="agree">
+      <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} />
+      <span>I’m 18 or older and agree to the {legalLink(TERMS_URL, '/legal/terms', 'Terms')}. See our {legalLink(PRIVACY_URL, '/legal/privacy', 'Privacy Policy')}.</span>
+    </label>
+  );
+}
+/** Next to Pay: where the cancellation, refund and delivery rules live. */
+export function RefundsLink({ prefix = '' }) {
+  return <p className="help" style={{ fontSize: 15.5, margin: 0 }}>{prefix}<Link to="/legal/refunds" className="link">Refunds, Cancellations &amp; Delivery Policy</Link></p>;
 }
 /** Legal pack B2: optional marketing consent when creating an account; never pre-ticked. */
 export function OffersOptIn({ checked, onChange }) {
@@ -82,6 +99,7 @@ export function SignIn() {
   const [wait, setWait] = useState(0);
   const [needName, setNeedName] = useState(false);
   const [offers, setOffers] = useState(false);
+  const [agreed, setAgreed] = useAgreed();
   const refs = useRef([]);
   const digits = mobile.replace(/\D/g, '').replace(/^(00)?971/, '').replace(/^0/, '');
   const mobileOk = /^5\d{8}$/.test(digits);
@@ -113,6 +131,7 @@ export function SignIn() {
   const send = async () => {
     setTouched(true); setError('');
     if (byEmail ? !emailOk : !mobileOk) return;
+    if (!agreed) return;
     setBusy(true);
     try {
       await post('/auth/otp', target);
@@ -246,8 +265,8 @@ export function SignIn() {
         <ErrorBanner>{error}</ErrorBanner>
       </main>
       <Footer>
-        <button className="btn" disabled={busy} onClick={send}>{busy ? 'Sending…' : 'Send code'}</button>
-        <Agreement />
+        <Agreement checked={agreed} onChange={setAgreed} />
+        <button className="btn" disabled={busy || !agreed} onClick={send}>{busy ? 'Sending…' : 'Send code'}</button>
       </Footer>
     </Screen>
   );
@@ -593,7 +612,7 @@ export function ReviewPay() {
             </button>
           ))}
         </div>
-        <p className="help" style={{ fontSize: 15.5, margin: 0 }}>Free cancellation until 9:00 PM the night before.</p>
+        <RefundsLink prefix="Free cancellation until 9:00 PM the night before. " />
         {SHOW_DEMO && <span className="demo-note">Development build: no card is charged. The payment gateway connects at the integration point in server/personal.js.</span>}
         <ErrorBanner>{error}</ErrorBanner>
       </main>

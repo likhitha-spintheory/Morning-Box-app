@@ -197,7 +197,7 @@ addColumns('bakeries', { onboarding: 'TEXT' });
 addColumns('order_days', { gross: 'REAL', discount: 'REAL NOT NULL DEFAULT 0', discount_basis: 'TEXT', discount_lines: 'TEXT' });
 addColumns('business_days', { discount_basis: 'TEXT', discount_lines: 'TEXT' });
 addColumns('orders', { promo_code: 'TEXT' });
-/* Launch delivery fee per day (charged by Studio Nest; part of the day's price, refunded with it). */
+/* Launch delivery fee per day (its own line; part of the day's price, refunded with it). */
 addColumns('order_days', { delivery_fee: 'REAL NOT NULL DEFAULT 0' });
 addColumns('business_days', { delivery_fee: 'REAL NOT NULL DEFAULT 0' });
 addColumns('business_orders', { promo_code: 'TEXT' });

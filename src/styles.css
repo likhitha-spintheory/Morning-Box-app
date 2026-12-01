@@ -633,3 +633,8 @@ body.has-tabbar .cookie-banner { bottom: calc(var(--tabbar-h) + 10px + var(--mb-
 
 /* Launch delivery message: compact strip under the homepage entry buttons */
 .delivery-strip { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--sand-soft); color: var(--espresso); font-size: 14.5px; line-height: 1.35; }
+
+/* Sign-in agreement: one unticked box above Send code. */
+.agree { display: flex; gap: 12px; align-items: flex-start; font-size: 15px; line-height: 1.45; color: var(--text-2, #5B4A3A); cursor: pointer; text-align: left; }
+.agree input { width: 22px; height: 22px; flex: none; margin: 0; accent-color: var(--espresso); cursor: pointer; }
+.agree .link { font-size: inherit; }

@@ -250,7 +250,7 @@ export function Pricing({ data, act, busy }) {
       {p.delivery && (
         <div className="card stack gap-12" style={{ padding: 18 }}>
           <h2 className="h3">Delivery fee (AED incl. VAT)</h2>
-          <span className="xs">Per delivery day, personal and business, door or reception. Free when the day’s food subtotal (with extras, before discounts) is above the threshold. Charged by Studio Nest (Morning Box); never part of the bakery’s share and never discounted. The homepage, checkout and legal pages show these numbers. Set the fee to 0 for free delivery.</span>
+          <span className="xs">Per delivery day, personal and business, door or reception. Free when the day’s food subtotal (with extras, before discounts) is above the threshold. Shown as its own line on receipts and invoices; never part of the bakery’s share and never discounted. The homepage, checkout and legal pages show these numbers. Set the fee to 0 for free delivery.</span>
           <div className="grid-2">
             {box(['delivery', 'fee'], p.delivery.fee, 'Fee per delivery day')}
             {box(['delivery', 'freeOver'], p.delivery.freeOver, 'Free delivery above (food per day)')}

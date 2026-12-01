@@ -647,7 +647,8 @@ personalRouter.get('/orders/:id/receipt', requireUser, (req, res) => {
   const vat = o.total - o.total / (1 + VAT_RATE);
   const refunded = o.days.filter(d => d.cancelled).reduce((t, d) => t + (d.refund || d.price), 0);
   const rows = o.days.map(d => `<tr><td>${esc(d.date)}</td><td>${esc(boxName(d.cfg))}, ${esc(sizeLabel(d.cfg.size))}${d.cfg.addons.length ? `<br><small>+ ${esc(extrasText(d.cfg.addons))}</small>` : ''}${d.cancelled ? '<br><small>Cancelled and refunded</small>' : ''}${parties.multiple && !d.cancelled ? `<br><small>Seller: ${esc(parties.sellerOf(d.date))}</small>` : ''}</td><td>${esc(windowLabel(d.window))}</td><td style="text-align:right">${d.cancelled ? '0.00' : d.discount ? `<s style="color:#8a7a6a">${money(d.gross)}</s><br>${money(d.price - d.deliveryFee)}<br><small>${esc(dayDiscountText(d.discountLines))}</small>` : money(d.price - d.deliveryFee)}</td></tr>`).join('');
-  /* Launch delivery fee: charged by Studio Nest (Morning Box), not the partner bakery. */
+  /* Launch delivery fee: its own line, not part of the partner bakery's price. Who invoices it (and its VAT treatment)
+     is decided once the third-party delivery partner is chosen (client, 1 Dec 2026). */
   const fees = roundAed(o.days.filter(d => !d.cancelled).reduce((t, d) => t + (d.deliveryFee || 0), 0));
   const saved = roundAed(o.days.filter(d => !d.cancelled).reduce((t, d) => t + (d.discount || 0), 0));
   res.type('html').send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Receipt ${esc(o.id)}</title>
@@ -657,7 +658,7 @@ personalRouter.get('/orders/:id/receipt', requireUser, (req, res) => {
 ${parties.html}
 <p><b>Billed to:</b> ${esc(u?.first_name)}${o.email ? `<br>${esc(o.email)}` : ''}</p>
 <table><tr><th>Date</th><th>Breakfast</th><th>Delivery</th><th class="r">AED</th></tr>${rows}</table>
-<p class="r">${saved ? `Discounts: − AED ${money(saved)}${o.promoCode ? ` (includes promo code ${esc(o.promoCode)})` : ''}<br>` : ''}Delivery: ${fees ? `AED ${money(fees)}, charged by ${esc(SUPPLIER.name)} (Morning Box)` : 'free'}<br>Total excluding VAT: AED ${money(o.total - vat)}<br>VAT ${Math.round(VAT_RATE * 100)}%: AED ${money(vat)}</p>
+<p class="r">${saved ? `Discounts: − AED ${money(saved)}${o.promoCode ? ` (includes promo code ${esc(o.promoCode)})` : ''}<br>` : ''}Delivery: ${fees ? `AED ${money(fees)}` : 'free'}<br>Total excluding VAT: AED ${money(o.total - vat)}<br>VAT ${Math.round(VAT_RATE * 100)}%: AED ${money(vat)}</p>
 <p class="r" style="font-size:18px"><b>Total AED ${money(o.total)}</b></p>
 ${refunded ? `<p class="r">Refunded for cancelled mornings: AED ${money(refunded)}</p>` : ''}
 <p style="font-size:12px">${o.creditUsed ? `Paid with Morning Box credit: AED ${money(o.creditUsed)}. Paid online: AED ${money(o.total - o.creditUsed)}.` : 'Paid online.'} Prices include VAT.</p>`);

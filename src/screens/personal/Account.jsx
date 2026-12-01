@@ -1,3 +1,4 @@
+import { TermsNotice } from '../../components/TermsNotice.jsx';
 import { priceDay, dayDiscountText, cancelEffect, aed, withDelivery } from '../../domain/discounts.js';
 import { useEffect, useState } from 'react';
 import { get, post, put, patch, del, setToken, goToPayment, signIn } from '../../api.js';
@@ -135,16 +136,10 @@ export function Today() {
   const guard = useSignedIn('/today');
   useMinuteTick();
   const unread = useUnread(!!state.session);
-  const [me, setMe] = useState(null);
-  useEffect(() => {
-    if (!state.session) return;
-    get('/me').then(setMe).catch(() => {});
-  }, [state.session]);
   if (guard) return guard;
   const today = todayIso();
   /* The most recent delivered morning from the last 7 days that hasn't been rated yet. */
   const toRate = allDays(state.orders).filter(d => trackingStage(d) === 3 && !d.feedback && d.date >= addDays(today, -7)).sort((a, b) => b.date.localeCompare(a.date))[0];
-  const acceptTerms = () => post('/me/accept-terms').then(setMe).catch(() => {});
   const upcoming = allDays(state.orders).filter(d => !d.cancelled && d.date >= today && trackingStage(d) < 3).sort((a, b) => a.date.localeCompare(b.date));
   const groupUpcoming = groupDays(state.businessOrders).filter(d => !d.cancelled && d.date >= today && d.stage < 3).sort((a, b) => a.date.localeCompare(b.date));
   const nextGroup = groupUpcoming[0] || null;
@@ -187,11 +182,7 @@ export function Today() {
         </span>
       </header>
       <main className="screen-main" style={{ paddingTop: 8, gap: 22 }}>
-        {me && me.termsAccepted === false && (
-          <div className="note" role="status"><Icon name="doc" size={20} stroke={1.6} style={{ flex: 'none' }} />
-            <span style={{ flex: 1 }}>We’ve updated our <Link to="/legal/terms" className="link">Terms</Link> and <Link to="/legal/privacy" className="link">Privacy Policy</Link>.</span>
-            <button type="button" className="link" onClick={acceptTerms}>OK</button></div>
-        )}
+        <TermsNotice session={state.session} />
         <div className="stack gap-8">
           <span className="eyebrow grey" style={{ letterSpacing: '.24em' }}>{greet}</span>
           <h1 className="h-display" style={{ fontSize: 40 }}>Hello, <em>{state.user.firstName}.</em></h1>

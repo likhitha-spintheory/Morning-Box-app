@@ -362,7 +362,7 @@ ${parties.html}
 ${o.promoCode ? `<p style="text-align:right">Promo code ${esc(o.promoCode)} applied.</p>` : ''}<p style="text-align:right">Total excluding VAT: AED ${money(o.total - vat)}<br>VAT ${Math.round(VAT_RATE * 100)}%: AED ${money(vat)}</p>
 <p style="text-align:right;font-size:18px"><b>Total AED ${money(o.total)}</b></p>
 ${settlement.length ? `<h3>Payments &amp; adjustments</h3><table><tr><th>Date</th><th>Item</th><th style="text-align:right">AED</th></tr>${settlement.map(x => `<tr><td>${esc(x.at)}</td><td>${esc(x.label)}</td><td style="text-align:right">${money(x.amount)}</td></tr>`).join('')}</table><p style="text-align:right"><b>Net paid AED ${money(settlement.reduce((t, x) => t + x.amount, 0))}</b></p>` : ''}
-<p style="font-size:12px">Prices include VAT.${PRICING.indicative ? ' Prices indicative pending final costing.' : ''}${fees ? ` Delivery fees (AED ${money(fees)}) are charged by ${esc(SUPPLIER.name)} (Morning Box), not by the partner bakery.` : ' Delivery free.'}</p>`);
+<p style="font-size:12px">Prices include VAT.${PRICING.indicative ? ' Prices indicative pending final costing.' : ''}${fees ? ` Delivery fees (AED ${money(fees)}) are shown separately and are not part of the partner bakery’s price.` : ' Delivery free.'}</p>`);
 });
 
 /* ---------- Saved plans ---------- */

@@ -144,7 +144,7 @@ export const ADDON_PRICES = {                                     // AED, indica
 
 /* Launch Delivery Requirements v1.0 (client confirmed 1 Dec 2026): a fee per scheduled delivery day, the same for
    Door and Reception, Personal and Business. Free when that day's food subtotal (with extras, before discounts)
-   is above the threshold. Charged by Studio Nest (Morning Box), never deducted from the bakery's share.
+   is above the threshold. Its own line on receipts and invoices, never deducted from the bakery's share.
    VAT-inclusive; never discounted; refunded with a cancelled or failed day. Both numbers are set in Admin → Prices. */
 export const DELIVERY = { fee: 3, freeOver: 100 };
 export const DELIVERY_FEE = DELIVERY.fee;   // older imports

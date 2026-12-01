@@ -54,7 +54,7 @@ test('rule: AED 3 up to AED 100 of food a day, free above; before discounts; nev
   assert.equal(p.total, 3, 'food free, delivery still AED 3');
 });
 
-test('personal: fee per day in the order, charged by Studio Nest on the receipt, refunded on cancel', async () => {
+test('personal: fee per day in the order, its own line on the receipt, refunded on cancel', async () => {
   const a = await signIn();
   await call('PUT', '/me/profile', profile, a);
   const o = await call('POST', '/orders', { days: [pday(dates[2]), pday(dates[3], { addons: [bread] })], address }, a);
@@ -63,7 +63,8 @@ test('personal: fee per day in the order, charged by Studio Nest on the receipt,
   assert.equal(small.deliveryFee, 3); assert.equal(big.deliveryFee, 0, 'above AED 100 of food: free');
   assert.equal(small.price, round2(small.gross - small.discount + 3));
   const receipt = await call('GET', `/orders/${o.body.id}/receipt`, null, a);
-  assert.match(receipt.body, /Delivery[^<]*Studio Nest/);
+  assert.match(receipt.body, /Delivery: AED 3\.00</);
+  assert.doesNotMatch(receipt.body, /charged by/);
   /* Edit: adding extras above AED 100 removes the fee (refunded with the difference). */
   const e = await call('PATCH', `/orders/${o.body.id}/days/${dates[2]}`, { addons: [bread] }, a);
   if (e.status === 200) assert.equal(e.body.days.find(d => d.date === dates[2]).deliveryFee, 0);
@@ -83,7 +84,7 @@ test('business: same rule; small groups pay it, larger days are free', async () 
   assert.equal(ten.deliveryFee, 0);
   assert.equal(o.body.total, round2(o.body.days.reduce((t, d) => t + d.total, 0)));
   const inv = await call('GET', `/business/orders/${o.body.id}/invoice`, null, a);
-  if (inv.status === 200) assert.match(inv.body, /Studio Nest/);
+  if (inv.status === 200) assert.match(inv.body, /Delivery fees \(AED [\d.]+\) are shown separately/);
 });
 
 test('Admin sets the fee and the threshold; the app gets them; bakery share excludes the fee', async () => {

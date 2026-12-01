@@ -125,7 +125,7 @@ function terms(v) {
         'All prices are in UAE Dirhams (AED) and include VAT at the applicable rate. Before you pay, checkout shows the food price, any delivery charge, any Platform Fee, any discount and the total. No other charges are added later.',
         'Agency. Morning Box collects payment for the food as the authorised commercial collection agent of the Partner Bakery, through a licensed payment service provider, Stripe. Paying Morning Box discharges your payment obligation to the bakery. Morning Box keeps its agreed Platform Fee or commission.',
         v.fee > 0
-          ? `Delivery fee. Each delivery day has a delivery fee of AED ${v.fee}, including VAT where applicable, for personal and business orders and for door or reception delivery alike. Delivery is free on any day whose food subtotal, including extras and before any discount, is above AED ${v.freeOver}. The delivery fee is charged by ${v.operator} (Morning Box), which coordinates delivery; it is not part of the Partner Bakery’s price, is not reduced by discounts or promotions, and can be paid with Morning Box credit.`
+          ? `Delivery fee. Each delivery day has a delivery fee of AED ${v.fee}, including VAT where applicable, for personal and business orders and for door or reception delivery alike. Delivery is free on any day whose food subtotal, including extras and before any discount, is above AED ${v.freeOver}. Delivery is carried out by a delivery partner that Morning Box arranges. The delivery fee is shown as a separate line at checkout and on your receipt or invoice; it is not part of the Partner Bakery’s price, is not reduced by discounts or promotions, and can be paid with Morning Box credit.`
           : 'Delivery is free.',
         'Discounts. Automatic discounts (for example a first-order or multi-day discount) and promotional codes apply only under the terms shown before you pay. Each delivery day receives only the highest automatic discount it qualifies for. If you cancel some days of a multi-day Order, the multi-day discount on the remaining days is recalculated for the new number of days and the refund is reduced by the difference; you are never charged extra for cancelling.',
         'Card details are entered directly with the payment provider. We do not store full card numbers.',
@@ -244,7 +244,7 @@ function refunds(v) {
       { ul: [
         'Area: initially DIFC, Dubai. The checkout shows whether your address is covered.',
         v.fee > 0
-          ? `Delivery fee: AED ${v.fee} per delivery day (VAT included where applicable), for door or reception delivery. Free delivery on any day whose food subtotal, including extras and before discounts, is above AED ${v.freeOver}. The fee is charged by ${v.operator} (Morning Box) and shown separately at checkout and on your receipt.`
+          ? `Delivery fee: AED ${v.fee} per delivery day (VAT included where applicable), for door or reception delivery. Free delivery on any day whose food subtotal, including extras and before discounts, is above AED ${v.freeOver}. Delivery is carried out by a delivery partner that Morning Box arranges. The fee is shown as a separate line at checkout and on your receipt or invoice.`
           : 'Delivery fee: free.',
         `Windows: morning slots shown at checkout: ${list(v.windows)} Dubai time.`,
         'Handover: to you, a person you name, or the building’s reception or concierge if you allow it. Add floor, office, access notes and a reachable phone number.',
