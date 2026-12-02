@@ -84,7 +84,8 @@ function Frame({ step, back, editing, children, footer }) {
 function Heading({ q, help, tip }) {
   return (
     <div className="stack gap-10">
-      <h1 className="q">{q}{tip && <> <InfoTip label="Why we ask">{tip}</InfoTip></>}</h1>
+      {/* The info icon stays on the line with the last word instead of wrapping on its own. */}
+      <h1 className="q">{tip ? <>{q.split(' ').slice(0, -1).join(' ')} <span style={{ whiteSpace: 'nowrap' }}>{q.split(' ').slice(-1)}{' '}<InfoTip label="Why we ask">{tip}</InfoTip></span></> : q}</h1>
       {help && <p className="help" style={{ fontSize: 17 }}>{help}</p>}
     </div>
   );

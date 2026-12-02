@@ -61,8 +61,7 @@ export function OffersOptIn({ checked, onChange }) {
     <label className="card row" style={{ gap: 12, padding: 14, alignItems: 'flex-start', justifyContent: 'flex-start', cursor: 'pointer' }}>
       <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} style={{ width: 22, height: 22, flex: 'none', marginTop: 2, accentColor: 'var(--espresso)' }} />
       <span className="stack gap-4"><span className="strong" style={{ fontSize: 15.5 }}>{CONSENT.marketingTitle}</span>
-        <span className="help" style={{ margin: 0, fontSize: 14.5 }}>{CONSENT.marketing}</span>
-        <span className="strong" style={{ fontSize: 14.5 }}>{CONSENT.marketingAgree}</span></span>
+        <span className="help" style={{ margin: 0, fontSize: 14.5 }}>{CONSENT.marketing}</span></span>
     </label>
   );
 }

@@ -18,6 +18,7 @@ import { bakeryByCode, addCondition } from './admin.js';
 import { personalUnits, businessUnits } from './allocation.js';
 import { componentName, sizeLabel, windowLabel } from '../src/domain/app.js';
 import { packingNote, COMPONENTS } from '../src/domain/library.js';
+import { aed } from '../src/domain/discounts.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS bakery_plans (
@@ -214,7 +215,7 @@ export function setBakeryState(kind, id, state, { delayMinutes, reason, note, qc
         const left = fresh.total - db.prepare(`SELECT COALESCE(SUM(amount), 0) AS n FROM service_recovery WHERE day_kind = ? AND day_id = ? AND type IN ('Partial Refund', 'Full Refund')`).get(kind, raw.id).n;
         const amount = Math.min(left, Math.round(fresh.total * moved.unplaced / fresh.people * 100) / 100);
         if (amount > 0) applyRemedy(kind, raw.id, { type: 'Partial Refund', amount, reason: `We couldn’t prepare ${moved.unplaced} of your ${fresh.people} breakfasts this morning` });
-        db.prepare('UPDATE exceptions SET action = ? WHERE id = ?').run(`${moved.unplaced} box${moved.unplaced > 1 ? 'es' : ''} could not be placed. Partial refund AED ${amount} issued; customer told; the rest proceeds${moved.placed.length ? ` (moved to ${moved.placed.map(b => b.name).join(', ')})` : ''}`, exId);
+        db.prepare('UPDATE exceptions SET action = ? WHERE id = ?').run(`${moved.unplaced} box${moved.unplaced > 1 ? 'es' : ''} could not be placed. Partial refund AED ${aed(amount)} issued; customer told; the rest proceeds${moved.placed.length ? ` (moved to ${moved.placed.map(b => b.name).join(', ')})` : ''}`, exId);
       } else {
         applyRemedy(kind, raw.id, { type: 'Full Refund', reason: 'We couldn’t prepare your breakfast this morning' });
         update(kind, raw.id, { delivery_state: 'Not Fulfilled' });
@@ -420,8 +421,8 @@ export function payBack(orderId, userId, amount, reason, date = null) {
 }
 /** Customer wording for money paid back. */
 export const paidBackText = ({ card, credit }) => [
-  card > 0 ? `AED ${card} will be refunded to your original payment method` : '',
-  credit > 0 ? `AED ${credit} is back as Morning Box credit` : ''
+  card > 0 ? `AED ${aed(card)} will be refunded to your original payment method` : '',
+  credit > 0 ? `AED ${aed(credit)} is back as Morning Box credit` : ''
 ].filter(Boolean).join(' and ') || 'Nothing more is due. It was already refunded';
 export function applyRemedy(kind, id, { type, amount, reason }) {
   if (!TABLE[kind]) throw bad('kind_invalid', 'kind must be personal or business');
@@ -439,11 +440,11 @@ export function applyRemedy(kind, id, { type, amount, reason }) {
   if (type === 'Partial Refund' || type === 'Credit') {
     value = money(amount);
     if (!Number.isFinite(value) || value <= 0) throw bad('amount_invalid', 'Enter the amount in AED.');
-    if (type === 'Partial Refund' && value > left) throw bad('amount_invalid', `At most AED ${left} can still be refunded.`);
+    if (type === 'Partial Refund' && value > left) throw bad('amount_invalid', `At most AED ${aed(left)} can still be refunded.`);
     /* Goodwill credits and refunds together are limited to what the customer paid for the morning. */
     const credited = db.prepare("SELECT COALESCE(SUM(amount), 0) AS n FROM service_recovery WHERE day_kind = ? AND day_id = ? AND type = 'Credit'").get(kind, raw.id).n;
     const room = Math.max(0, money(price - already - credited));
-    if (type === 'Credit' && value > room) throw bad('amount_invalid', room > 0 ? `At most AED ${room} more can be given for this morning.` : 'This morning has already been credited or refunded in full.');
+    if (type === 'Credit' && value > room) throw bad('amount_invalid', room > 0 ? `At most AED ${aed(room)} more can be given for this morning.` : 'This morning has already been credited or refunded in full.');
   }
   if (type === 'Full Refund' && value === 0) throw bad('already_refunded', 'This morning has already been refunded in full.');
   const r = { orderId: raw.order_id, date: raw.date, userId: raw.user_id, kind };
@@ -459,8 +460,8 @@ export function applyRemedy(kind, id, { type, amount, reason }) {
     }
     if (type === 'Credit') db.prepare('INSERT INTO customer_credits (user_id, amount, reason, ref) VALUES (?, ?, ?, ?)').run(raw.user_id, value, why, ref(r));
   });
-  if (type === 'Full Refund' || type === 'Partial Refund') { event(r, 'refund', `${type}: AED ${value} (${why})`); tell(r, 'refund', `${type} of AED ${value} for ${prettyDate(raw.date)}: ${why}. ${paidBackText(back)}.`); }
-  if (type === 'Credit') { event(r, 'credit', `Credit AED ${value} (${why})`); tell(r, 'refund', `AED ${value} Morning Box credit added: ${why}. It’s used automatically on your next order.`); }
+  if (type === 'Full Refund' || type === 'Partial Refund') { event(r, 'refund', `${type}: AED ${aed(value)} (${why})`); tell(r, 'refund', `${type} of AED ${aed(value)} for ${prettyDate(raw.date)}: ${why}. ${paidBackText(back)}.`); }
+  if (type === 'Credit') { event(r, 'credit', `Credit AED ${aed(value)} (${why})`); tell(r, 'refund', `AED ${aed(value)} Morning Box credit added: ${why}. It’s used automatically on your next order.`); }
   return { type, amount: value };
 }
 export const creditBalance = userId => Math.max(0, db.prepare('SELECT COALESCE(SUM(amount), 0) AS n FROM customer_credits WHERE user_id = ?').get(userId).n);

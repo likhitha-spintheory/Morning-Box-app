@@ -228,7 +228,7 @@ function PriceSummary({ price, people, hint }) {
       {people !== undefined && (
         <span className="sm" style={{ color: price.boxes === people ? 'var(--ok)' : 'var(--err)', display: 'flex', alignItems: 'center', gap: 6 }}>
           <Icon name={price.boxes === people ? 'check' : 'alert'} size={15} stroke={2.4} />
-          {price.boxes} boxes {price.boxes === people ? '=' : '≠'} {people} people{price.boxes === people ? ' ✓' : ''}
+          {price.boxes === people ? `${price.boxes} boxes for ${people} people` : `${price.boxes} boxes for ${people} people. Match the boxes to the headcount.`}
         </span>
       )}
     </section>
@@ -277,7 +277,7 @@ function getInvoice(order, signedIn) {
 
 function downloadInvoice(order) {
   /* Offline copy only: the tax invoice itself always comes from the server. */
-  const rows = order.days.map(d => `<tr><td>${esc(dateInfo(d.date).label)}${d.cancelled ? ' (cancelled, refunded)' : ''}</td><td>${esc(d.people)} people</td><td>${esc(linesText(d.lines))}${d.specials.length ? `, Special × ${sum(d.specials)}` : ''}</td><td style="text-align:right">AED ${d.cancelled ? 0 : esc(d.total)}</td></tr>`).join('');
+  const rows = order.days.map(d => `<tr><td>${esc(dateInfo(d.date).label)}${d.cancelled ? ' (cancelled, refunded)' : ''}</td><td>${esc(d.people)} people</td><td>${esc(linesText(d.lines))}${d.specials.length ? `, Special × ${sum(d.specials)}` : ''}</td><td style="text-align:right">AED ${d.cancelled ? 0 : esc(aed(d.total))}</td></tr>`).join('');
   const inv = order.invoice || {};
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Order summary ${esc(order.id)}</title>
 <style>body{font-family:Arial,sans-serif;color:#3B2D22;max-width:720px;margin:40px auto;padding:0 20px}td,th{padding:8px;border-bottom:1px solid #EADCC1;text-align:left;font-size:14px}table{border-collapse:collapse;width:100%}</style></head>
@@ -1327,9 +1327,10 @@ export function BizReview() {
             {d.specials.length > 0 && <span className="xs"><Icon name="shield" size={12} stroke={2} style={{ verticalAlign: '-2px', marginRight: 4 }} />Special × {sum(d.specials)}: {d.specials.map(s => `${specialText(s)} × ${s.qty}`).join(', ')}</span>}
             <span className="xs" style={d.priced.fee === 0 ? { color: 'var(--ok)' } : undefined}>{d.priced.fee === 0 ? 'Free delivery' : `Delivery AED ${aed(d.priced.fee)}`}</span>
             <span className="xs">{(d.delivery || dl).building}, {(d.delivery || dl).office}, {areaFor((d.delivery || dl).area || dl.area)}, {(d.delivery || dl).contact}, {fmtMobile(mobileDigits((d.delivery || dl).mobile))}</span>
+            {d.priced.discount > 0 && <span className="xs" style={{ color: 'var(--ok)' }}>{dayDiscountText(d.priced.lines)}: you save AED {aed(d.priced.discount)}</span>}
             <div className="sr">
-              <span className="xs" style={d.priced.discount ? { color: 'var(--ok)' } : undefined}>{d.priced.discount ? `${dayDiscountText(d.priced.lines)}: − AED ${aed(d.priced.discount)}` : ''}</span>
-              <span className="money" style={{ flex: 'none' }}>{d.priced.discount > 0 && <s className="xs" style={{ color: 'var(--text-3)', marginRight: 6 }}>{aed(d.priced.gross)}</s>}AED {aed(d.priced.food)}</span>
+              <span className="xs">Breakfasts this day</span>
+              <span className="money" style={{ flex: 'none' }}>{d.priced.discount > 0 && <s className="xs" style={{ color: 'var(--text-3)', marginRight: 6 }}>AED {aed(d.priced.gross)}</s>}AED {aed(d.priced.food)}</span>
             </div>
           </section>
         ))}

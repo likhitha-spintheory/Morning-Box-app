@@ -54,6 +54,13 @@ export function createApp() {
   app.use('/api/demo', demoRouter);
   app.use('/api', (_req, _res, next) => next(new ApiError(404, 'not_found', 'Not found.')));
 
+  /* robots.txt: the dev/test site is never indexed; the live site lets search engines in, except the API. */
+  app.get('/robots.txt', (req, res) => {
+    const test = /^(dev\.|localhost|127\.)/.test(req.hostname || '') || process.env.MB_NOINDEX === '1';
+    res.type('text/plain').set('Cache-Control', 'no-cache')
+      .send(test ? 'User-agent: *\nDisallow: /\n' : 'User-agent: *\nDisallow: /api/\n');
+  });
+
   /* Public legal pages (UAE legal pack): /terms, /refunds, /privacy, /cookies, /allergens — plain HTML,
      readable without the app (app stores, email links, search). The app shows the same text at #/legal/<id>. */
   const legalCtx = () => ({ company: SUPPLIER, support: SUPPORT, legal: LEGAL, windows: DELIVERY_WINDOWS, delivery: DELIVERY });

@@ -2,6 +2,7 @@
    RESEND_API_KEY and EMAIL_FROM, e.g. `Morning Box <login@send.morningbox.ae>`;
    the sender must be on a domain verified in Resend. */
 import { ApiError } from './rules.js';
+import { aed } from '../src/domain/discounts.js';
 
 const RESEND_URL = 'https://api.resend.com/emails';
 
@@ -51,7 +52,7 @@ function sendQuietly(to, subject, lines, linkPath) {
 /** Order confirmation (MB-FLW-001 §9: email for the confirmation is optional at checkout). */
 export function sendOrderEmail(order) {
   sendQuietly(order.email, `Your Morning Box order ${order.id} is confirmed`, [
-    `Thank you! Order ${order.id} is confirmed and paid (AED ${order.total}).`,
+    `Thank you! Order ${order.id} is confirmed and paid (AED ${aed(order.total)}).`,
     'You can change or cancel each morning in the app until 9:00 PM the evening before.'
   ], `/orders`);
 }
@@ -63,7 +64,7 @@ export function sendBusinessOrderEmail(order) {
   if (typeof inv === 'string') { try { inv = JSON.parse(inv) || {}; } catch { inv = {}; } }
   const family = (order.orderType || inv.orderType) === 'family';
   sendQuietly(order.email, `${family ? 'Group breakfast' : 'Business Breakfast'} order ${order.id} is confirmed`, [
-    `Thank you! ${family ? 'Group breakfast' : 'Business Breakfast'} order ${order.id}${!family && order.company ? ` for ${order.company}` : ''} is confirmed and paid (AED ${order.total}).`,
+    `Thank you! ${family ? 'Group breakfast' : 'Business Breakfast'} order ${order.id}${!family && order.company ? ` for ${order.company}` : ''} is confirmed and paid (AED ${aed(order.total)}).`,
     `Your ${inv.wanted ? 'invoice' : 'receipt'} is available on the order in the app. You can change headcount, boxes or cancel each day until 9:00 PM the evening before.`
   ], `/business/orders/${order.id}`);
 }

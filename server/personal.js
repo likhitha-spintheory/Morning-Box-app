@@ -22,7 +22,7 @@ import { assertAllocatable, personalUnits, reallocateProvisional, isFinal } from
 import { activeBakeries, danishFlavours, cleanPhoto } from './rules.js';
 import { openSafetyCheck } from './days.js';
 import { pricingSnapshot } from '../src/domain/standards.js';
-import { discountsSnapshot, dayDiscountText, withDelivery } from '../src/domain/discounts.js';
+import { discountsSnapshot, dayDiscountText, withDelivery, aed } from '../src/domain/discounts.js';
 import { discountOrder, recordPromo, repriceDay, firstOrderEligible, loadPromo, cancelDayDiscounts } from './discounts.js';
 import { LIBRARY_SETTINGS } from '../src/domain/library.js';
 import { menuSnapshot } from '../src/domain/menu.js';
@@ -401,7 +401,7 @@ function preparePersonalOrder(userId, body) {
   });
   const total = roundAed(built.reduce((t, b) => t + b.price, 0));
   if (body.expectedTotal !== undefined && Number(body.expectedTotal) !== total) {
-    throw new ApiError(409, 'price_changed', `Your total is now AED ${total}. Please check it and pay again.`, { total, prices: built.map(b => ({ date: b.date, price: b.price })) });
+    throw new ApiError(409, 'price_changed', `Your total is now AED ${aed(total)}. Please check it and pay again.`, { total, prices: built.map(b => ({ date: b.date, price: b.price })) });
   }
   const capacity = () => built.forEach(b => { assertCapacity(b.date, b.window, 1); assertAllocatable(b.date, [{ kind: 'personal', window: b.window, area: b.address.area, boxes: 1, units: personalUnits(b.cfg, b.trace.inputs) }]); });
   return { profile, built, total, address, method, email, capacity, priced };
@@ -434,8 +434,8 @@ function createPersonalOrder(userId, body, payment, key = null) {
   flagOtherAllergies(userId, profile, db.prepare('SELECT * FROM order_days WHERE order_id = ?').all(id));
   reallocateProvisional(built.map(b => b.date));
   db.prepare("INSERT INTO analytics_events (kind, user_id) VALUES ('order_placed', ?)").run(userId);
-  logEvent(id, null, 'placed', `Order placed and paid, AED ${total}${order.credit_used ? ` (AED ${order.credit_used} credit used)` : ''}`);
-  notify(userId, id, 'confirmed', `Order ${id} is confirmed: ${built.length} morning${built.length > 1 ? 's' : ''}, AED ${total}.`);
+  logEvent(id, null, 'placed', `Order placed and paid, AED ${aed(total)}${order.credit_used ? ` (AED ${aed(order.credit_used)} credit used)` : ''}`);
+  notify(userId, id, 'confirmed', `Order ${id} is confirmed: ${built.length} morning${built.length > 1 ? 's' : ''}, AED ${aed(total)}.`);
   sendOrderEmail(order);
   return id;
 }
@@ -519,7 +519,7 @@ function editPersonalDay(userId, orderId, date, body, payment = null) {
     }
     if (b.cfg.size !== cur.size) changes.push(`size to ${sizeLabel(b.cfg.size)}`);
     if (JSON.stringify(b.cfg.addons) !== JSON.stringify(cur.addons)) changes.push(b.cfg.addons.length ? `extras to ${extrasText(b.cfg.addons)}` : 'removed extras');
-    if (b.price !== day.price) changes.push(`price AED ${day.price} → AED ${b.price}`);
+    if (b.price !== day.price) changes.push(`price AED ${aed(day.price)} → AED ${aed(b.price)}`);
   }
   const due = b ? roundAed(b.price - day.price) : 0;
   if (due > 0 && !payment) return { due, label: `Morning Box, change to ${prettyDate(day.date)}` };
@@ -573,7 +573,7 @@ personalRouter.post('/orders/:id/days/:date/cancel', requireUser, (req, res) => 
       db.prepare('UPDATE order_days SET cancelled = 1, refund = ?, safety_hold = 0 WHERE id = ?').run(roundAed((day.refund || 0) + due), day.id);
       return due > 0 ? payBack(order.id, req.userId, due, `cancelled ${day.date}`, day.date) : { card: 0, credit: 0 };
     });
-    logEvent(order.id, day.date, 'cancelled', `You cancelled this morning, ${paidBackText(back)}${clawback ? ` (AED ${clawback} less, as your other mornings now get a smaller multi-day discount)` : ''}`);
+    logEvent(order.id, day.date, 'cancelled', `You cancelled this morning, ${paidBackText(back)}${clawback ? ` (AED ${aed(clawback)} less, as your other mornings now get a smaller multi-day discount)` : ''}`);
     notify(req.userId, `${order.id}:${day.date}`, 'refund', `Your ${prettyDate(day.date)} morning is cancelled. ${paidBackText(back)}.`);
   }
   res.json(serializeOrder(order));

@@ -15,6 +15,7 @@ import { db, json, parse } from './db.js';
 import { ApiError } from './rules.js';
 import { requireUser } from './auth.js';
 import { DEV } from './env.js';
+import { aed } from '../src/domain/discounts.js';
 
 const STRIPE = 'https://api.stripe.com/v1';
 const CHECKOUT_TTL_S = 30 * 60;                 // Stripe's minimum session lifetime
@@ -237,7 +238,7 @@ export async function processRefunds() {
           left = money(left - part);
         }
         /* Orders from before real payments (demo references) have nothing to send. */
-        db.prepare("UPDATE refunds SET status = 'done', done_at = datetime('now'), last_error = ? WHERE id = ?").run(left > 0 ? `AED ${left} had no gateway payment to refund` : null, r.id);
+        db.prepare("UPDATE refunds SET status = 'done', done_at = datetime('now'), last_error = ? WHERE id = ?").run(left > 0 ? `AED ${aed(left)} had no gateway payment to refund` : null, r.id);
         n++;
       } catch (e) {
         db.prepare("UPDATE refunds SET attempts = attempts + 1, last_error = ?, status = CASE WHEN attempts + 1 >= 8 THEN 'failed' ELSE 'pending' END WHERE id = ?")

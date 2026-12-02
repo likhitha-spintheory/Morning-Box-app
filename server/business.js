@@ -15,7 +15,7 @@ import { recipeById, describe } from '../src/domain/recipes.js';
 import { assertAllocatable, businessUnits, reallocateProvisional, isFinal } from './allocation.js';
 import { dubaiTodayIso, PRICING } from '../src/domain/standards.js';
 import { discountOrder, recordPromo, repriceDay, cancelDayDiscounts } from './discounts.js';
-import { dayDiscountText, withDelivery } from '../src/domain/discounts.js';
+import { dayDiscountText, withDelivery, aed } from '../src/domain/discounts.js';
 const { raiseException } = rules;
 const { ApiError, bad, assertOrderable, assertEditable, assertCapacity, buildBusinessDay, validateBusinessDelivery, emailOk, plain, isIsoDate } = rules;
 const idemKey = v => (typeof v === 'string' && /^[\w-]{8,64}$/.test(v) ? v : null);
@@ -145,7 +145,7 @@ function prepareBusinessOrder(userId, body) {
   });
   const total = Math.round(built.reduce((t, b) => t + b.total, 0) * 100) / 100;
   if (body.expectedTotal !== undefined && Number(body.expectedTotal) !== total) {
-    throw new ApiError(409, 'price_changed', `Your total is now AED ${total}. Please check it and pay again.`, { total });
+    throw new ApiError(409, 'price_changed', `Your total is now AED ${aed(total)}. Please check it and pay again.`, { total });
   }
   const capacity = () => {
     built.forEach(b => assertCapacity(b.date, b.window, b.people));
@@ -176,7 +176,7 @@ function createBusinessOrder(userId, body, payment, key = null) {
     return db.prepare('SELECT * FROM business_orders WHERE id = ?').get(id);
   });
   reallocateProvisional(built.map(b => b.date));
-  notify(userId, id, 'confirmed', `Business order ${id} is confirmed: ${built.length} day${built.length > 1 ? 's' : ''}, AED ${total}.`);
+  notify(userId, id, 'confirmed', `Business order ${id} is confirmed: ${built.length} day${built.length > 1 ? 's' : ''}, AED ${aed(total)}.`);
   sendBusinessOrderEmail(order);
   return id;
 }
@@ -238,7 +238,7 @@ function editBusinessDay(userId, orderId, date, body, payment = null) {
   reallocateProvisional([d.date]);
   if (diff !== 0) {
     notify(userId, `${o.id}:${d.date}`, diff > 0 ? 'changed' : 'refund',
-      `Business breakfast on ${rules.prettyDate(d.date)} updated. AED ${Math.abs(diff)} ${diff > 0 ? 'was charged' : 'will be refunded to your original payment method'}.`);
+      `Business breakfast on ${rules.prettyDate(d.date)} updated. AED ${aed(Math.abs(diff))} ${diff > 0 ? 'was charged' : 'will be refunded to your original payment method'}.`);
   }
   return { order: o };
 }
@@ -294,7 +294,7 @@ function cancelDay(userId, o, d) {
     db.prepare('UPDATE business_days SET cancelled = 1, refund = ? WHERE id = ?').run(Math.round(((d.refund || 0) + due) * 100) / 100, d.id);
     if (due > 0) queueRefund('business', o.id, due, `cancelled ${d.date}`);
   });
-  notify(userId, `${o.id}:${d.date}`, 'refund', `Business breakfast on ${rules.prettyDate(d.date)} is cancelled. ${due > 0 ? `AED ${due} will be refunded${clawback ? ` (AED ${clawback} less, as your other days now get a smaller multi-day discount)` : ''}.` : clawback ? 'No refund: your other days now get a smaller multi-day discount.' : 'It was already refunded.'}`);
+  notify(userId, `${o.id}:${d.date}`, 'refund', `Business breakfast on ${rules.prettyDate(d.date)} is cancelled. ${due > 0 ? `AED ${aed(due)} will be refunded${clawback ? ` (AED ${aed(clawback)} less, as your other days now get a smaller multi-day discount)` : ''}.` : clawback ? 'No refund: your other days now get a smaller multi-day discount.' : 'It was already refunded.'}`);
   return due;
 }
 
@@ -337,7 +337,7 @@ businessRouter.get('/orders/:id/invoice', (req, res) => {
   const name = id => { const r = recipeById[id]; return r ? describe(r) : id; };
   const money = n => (Math.round(n * 100) / 100).toFixed(2);
   const vatOf = gross => gross - gross / (1 + VAT_RATE);
-  const rows = o.days.map(d => `<tr><td>${esc(d.date)}${d.cancelled ? ` (cancelled, refunded AED ${esc(d.refund)})` : ''}${parties.multiple && !d.cancelled ? `<br><small>Seller: ${esc(parties.sellerOf(d.date))}</small>` : ''}</td><td>${esc(d.people)}</td>
+  const rows = o.days.map(d => `<tr><td>${esc(d.date)}${d.cancelled ? ` (cancelled, refunded AED ${esc(aed(d.refund))})` : ''}${parties.multiple && !d.cancelled ? `<br><small>Seller: ${esc(parties.sellerOf(d.date))}</small>` : ''}</td><td>${esc(d.people)}</td>
     <td>${d.lines.map(l => `${esc(name(l.recipeId))}, ${esc(l.size)} × ${esc(l.qty)}`).join('<br>')}${d.specials.length ? `<br>Special Breakfasts × ${d.specials.reduce((t, s) => t + s.qty, 0)}` : ''}</td>
     <td style="text-align:right">${d.cancelled ? '0.00' : money(d.gross)}</td><td style="text-align:right">${d.cancelled ? '0.00' : money(d.discount)}${!d.cancelled && d.discount ? `<br><small>${esc(dayDiscountText(d.discountLines))}</small>` : ''}</td><td style="text-align:right">${d.cancelled ? '0.00' : d.deliveryFee ? money(d.deliveryFee) : 'Free'}</td><td style="text-align:right">${d.cancelled ? '0.00' : money(d.total)}</td></tr>`).join('');
   const fees = o.days.filter(d => !d.cancelled).reduce((t, d) => t + (d.deliveryFee || 0), 0);

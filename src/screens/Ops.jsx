@@ -7,6 +7,7 @@ import { Bakeries, Pricing, Company, Products } from './OpsAdmin.jsx';
 import { Discounts } from './OpsDiscounts.jsx';
 import { MenuRules } from './OpsMenu.jsx';
 import { Dashboard } from './OpsDashboard.jsx';
+import { aed } from '../domain/discounts.js';
 
 /* Operations & admin console for the Morning Box team: live deliveries, production
    plans, labels, exceptions, support, feedback, reports, closed days, and Admin
@@ -339,19 +340,19 @@ function Report({ data }) {
           <button type="button" className="btn-secondary" style={{ width: 'auto', padding: '0 18px' }} onClick={() => window.print()}>Print</button>
         </span></div>
       <div className="grid-2">
-        <Tile label="Revenue (incl. VAT)" value={`AED ${t.revenue.toLocaleString('en-GB')}`} />
+        <Tile label="Revenue (incl. VAT)" value={`AED ${aed(t.revenue)}`} />
         <Tile label="Boxes booked" value={t.boxes} />
         <Tile label="On time" value={t.delivered ? `${pct(t.onTime, t.delivered)} of ${t.delivered}` : '—'} />
         <Tile label="Late / failed" value={`${t.late} / ${t.failed}`} />
         <Tile label="Exceptions (safety)" value={`${t.exceptions} (${t.safety})`} />
         <Tile label="Loved it / Not for me" value={`${t.loved} / ${t.notForMe}`} />
       </div>
-      <p className="help" style={{ margin: 0 }}>Personal AED {t.personalRevenue}, Business AED {t.businessRevenue} ({t.businessBoxes} boxes, {t.businessOrders} orders), VAT included AED {vat(t.revenue).toFixed(2)}, Discounts given AED {t.discounts ?? 0}, Delivery fees AED {t.deliveryFees ?? 0}, Cancelled {t.cancelled}, Refunds AED {t.refunds} ({t.refundedOrders ?? 0} orders), Credits AED {t.credits}, {t.customers} customers</p>
+      <p className="help" style={{ margin: 0 }}>Personal AED {aed(t.personalRevenue)}, Business AED {aed(t.businessRevenue)} ({t.businessBoxes} boxes, {t.businessOrders} orders), VAT included AED {aed(vat(t.revenue).toFixed(2))}, Discounts given AED {aed(t.discounts ?? 0)}, Delivery fees AED {aed(t.deliveryFees ?? 0)}, Cancelled {t.cancelled}, Refunds AED {aed(t.refunds)} ({t.refundedOrders ?? 0} orders), Credits AED {aed(t.credits)}, {t.customers} customers</p>
       <h2 className="h3">Daily snapshot</h2>
       <table className="ops-table">
         <thead><tr><th>Date</th><th>Boxes</th><th>Revenue</th><th>Delivered</th><th>On time</th><th>Late</th><th>Failed</th><th>Refunds</th><th>Exceptions</th><th>Feedback</th></tr></thead>
         <tbody>{data.days.map(d => (
-          <tr key={d.date} className={d.failed || d.safety ? 'warn' : ''}><td>{d.date}</td><td>{d.boxes}{d.businessBoxes ? <small> ({d.businessBoxes} business)</small> : null}</td><td>{d.revenue}</td>
+          <tr key={d.date} className={d.failed || d.safety ? 'warn' : ''}><td>{d.date}</td><td>{d.boxes}{d.businessBoxes ? <small> ({d.businessBoxes} business)</small> : null}</td><td>{aed(d.revenue)}</td>
             <td>{d.delivered}</td><td>{d.onTime}</td><td>{d.late}</td><td>{d.failed}</td><td>{d.refunds}{d.refundedOrders ? <small> ({d.refundedOrders} order{d.refundedOrders > 1 ? 's' : ''})</small> : null}{d.credits ? <small> + {d.credits} credit</small> : null}</td>
             <td>{d.exceptions ? <small>{d.exceptions}: {[['Safety', d.safety], ['Bakery', d.bakeryIssues], ['Customer', d.customerIssues]].filter(x => x[1]).map(x => `${x[0]} ${x[1]}`).join(', ')}</small> : 0}</td>
             <td>{d.loved || d.notForMe ? `${d.loved} / ${d.notForMe}` : '—'}</td></tr>
@@ -360,11 +361,11 @@ function Report({ data }) {
       {!data.days.length && <p className="help">No orders in this period.</p>}
       <h2 className="h3">Finance</h2>
       <div className="grid-2">
-        <Tile label="Customer payments" value={`AED ${data.finance.payments}`} />
-        <Tile label="Refunds" value={`AED ${data.finance.refunds}`} />
-        <Tile label="Bakery payable" value={`AED ${data.finance.bakeryPayable}`} />
-        <Tile label="Delivery cost" value={`AED ${data.finance.deliveryCost}`} />
-        <Tile label="Morning Box margin" value={`AED ${data.finance.margin}`} />
+        <Tile label="Customer payments" value={`AED ${aed(data.finance.payments)}`} />
+        <Tile label="Refunds" value={`AED ${aed(data.finance.refunds)}`} />
+        <Tile label="Bakery payable" value={`AED ${aed(data.finance.bakeryPayable)}`} />
+        <Tile label="Delivery cost" value={`AED ${aed(data.finance.deliveryCost)}`} />
+        <Tile label="Morning Box margin" value={`AED ${aed(data.finance.margin)}`} />
         <Tile label="Completed (proof of delivery)" value={data.completed} />
       </div>
       <h2 className="h3">Partner bakeries</h2>
@@ -390,7 +391,7 @@ function Report({ data }) {
         <Tile label="Active / repeat customers" value={`${k.activeCustomers} / ${k.repeatCustomers}`} />
         <Tile label="Ordered in 2+ weeks" value={k.repeatWeekCustomers} />
         <Tile label="Mornings per active customer" value={k.morningsPerActiveCustomer ?? '—'} />
-        <Tile label="Average order value, personal / business" value={`${k.averageOrderValue != null ? `AED ${k.averageOrderValue}` : '—'} / ${k.averageOrderValueBusiness != null ? `AED ${k.averageOrderValueBusiness}` : '—'}`} />
+        <Tile label="Average order value, personal / business" value={`${k.averageOrderValue != null ? `AED ${aed(k.averageOrderValue)}` : '—'} / ${k.averageOrderValueBusiness != null ? `AED ${aed(k.averageOrderValueBusiness)}` : '—'}`} />
         <Tile label="Repeat breakfast (same box twice+)" value={k.repeatBreakfast != null ? `${k.repeatBreakfast}%` : '—'} />
         <Tile label="Exception rate (per delivery)" value={k.exceptionRate != null ? `${k.exceptionRate}%` : '—'} />
         <Tile label="Business: inquiries, people/order, repeat" value={`${k.businessInquiries}, ${k.peoplePerBusinessOrder ?? '—'}, ${k.repeatBusinessCustomers}`} />
