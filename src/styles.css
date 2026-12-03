@@ -78,6 +78,14 @@ img { max-width: 100%; display: block; }
   .home-area-pill .area-full { display: none; }
   .home-area-pill .area-short { display: inline; }
 }
+/* Phones: the logo, area pill and sign-in button must all fit without sideways scrolling. */
+@media (max-width: 430px) { header.home-wide .logo { zoom: .84; } }
+@media (max-width: 340px) { header.home-wide .logo { zoom: .72; } }
+@media (max-width: 380px) {
+  .date-pill.home-area-pill { padding: 6px 8px; font-size: 12px; }
+  .home-area-pill svg { display: none; }
+  header.home-wide > .row { gap: 6px !important; }
+}
 .footer { position: sticky; bottom: 0; z-index: 5; padding: 14px 20px calc(22px + var(--mb-inset-bottom)); display: flex; flex-direction: column; gap: 12px; background: linear-gradient(180deg, rgba(251, 247, 239, 0) 0, var(--ivory) 18px); }
 .footer.sheet { background: var(--white); border-radius: 28px 28px 0 0; box-shadow: var(--shadow-sheet); padding-top: 20px; }
 .footer.split { flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; }
