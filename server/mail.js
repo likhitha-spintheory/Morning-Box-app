@@ -30,13 +30,14 @@ export async function sendMail({ to, subject, text, html }) {
 }
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const appBase = () => (process.env.APP_URL || '').replace(/\/+$/, '');
+/* APP_URL may list several addresses (see payments.js): emails always use the first. */
+const appBase = () => (process.env.APP_URL || '').split(',')[0].trim().replace(/\/+$/, '');
 /* Client feedback: the Morning Box logo at the top of every email (served by the app: public/assets). */
 const header = () => (appBase()
   ? `<div style="background:#FEFCF7;padding:20px 24px;text-align:center;border-radius:12px 12px 0 0"><img src="${esc(appBase())}/assets/morningbox-email-logo.jpg" width="180" height="91" alt="Morning Box" style="display:inline-block;border:0;max-width:180px;height:auto"></div>`
   : '');
 const frame = (body, width = 480) => `<div style="font-family:Arial,sans-serif;max-width:${width}px;margin:auto;color:#2b2118">${header()}<div style="padding:8px 24px 24px">${body}</div></div>`;
-const appLink = path => (process.env.APP_URL ? `${process.env.APP_URL.replace(/\/+$/, '')}/#${path}` : '');
+const appLink = path => (appBase() ? `${appBase()}/#${path}` : '');
 
 /** Fire-and-forget email: skipped when email isn't configured or there's no address; a failure never affects the order. */
 function sendQuietly(to, subject, lines, linkPath) {

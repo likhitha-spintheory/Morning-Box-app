@@ -172,6 +172,7 @@ export default function Home() {
 
       <footer className="home-wide"><div className="home-footer">
         <Logo width={110} />
+        <p className="home-copy">© 2026 Studio Nest L.L.C-FZ. All rights reserved.</p>
         <nav className="row xs" aria-label="Help and policies" style={{ gap: '4px 18px', flexWrap: 'wrap', justifyContent: 'center' }}>
           <Link to="/help" className="link-hit" style={{ color: 'inherit' }}>Help</Link>
           <Link to="/legal/terms" className="link-hit" style={{ color: 'inherit' }}>Terms</Link>

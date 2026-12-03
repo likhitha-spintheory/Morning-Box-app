@@ -109,9 +109,14 @@ async function stripe(method, path, params, idempotencyKey) {
   return body;
 }
 
-/** Where the gateway sends the customer back: APP_URL (e.g. https://morningbox.ae), or this request's origin in development. */
+/** Where the gateway sends the customer back: APP_URL (e.g. https://morningbox.ae), or this request's origin in development.
+    APP_URL may list several addresses (comma-separated, e.g. live and test site): the customer returns to the one they are on. */
 function appUrl(req) {
-  if (process.env.APP_URL) return process.env.APP_URL.replace(/\/+$/, '');
+  if (process.env.APP_URL) {
+    const urls = process.env.APP_URL.split(',').map(u => u.trim().replace(/\/+$/, '')).filter(Boolean);
+    const host = (req.hostname || '').toLowerCase();
+    return urls.find(u => { try { return new URL(u).hostname === host; } catch { return false; } }) || urls[0];
+  }
   if (DEV) return `${req.protocol}://${req.get('host')}`;
   throw new ApiError(503, 'payment_unavailable', 'Payments are not configured.');
 }

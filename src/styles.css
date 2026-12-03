@@ -359,6 +359,8 @@ body.sheet-open { overflow: hidden; }
 .home-closing-text, .home-closing-actions { position: relative; z-index: 2; }
 .home-closing-actions { display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 380px; }
 .home-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-top: 56px; padding-top: 24px; padding-bottom: 32px; border-top: 1px solid var(--line); }
+.home-copy { flex: 1 1 200px; margin: 0; text-align: center; font-size: 12px; line-height: 1.5; letter-spacing: .01em; color: var(--text-3); }
+@media (max-width: 640px) { .home-footer { flex-direction: column; justify-content: center; text-align: center; } .home-copy { flex: none; } }
 /* MB-DSN-001 §8: trust strip and launch-area band under the hero. */
 .home-strip { list-style: none; margin: 0; padding: 8px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 16px; }
 .home-strip li { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; font-size: 16px; line-height: 1.45; color: var(--espresso); }
