@@ -76,12 +76,12 @@ export default function Home() {
 
           <div className="home-entries">
             <Link to="/start" className="entry gold">
-              <Icon name="sunny" size={24} stroke={1.6} />
+              <span className="entry-ico"><Icon name="user" size={22} stroke={1.7} /></span>
               <span style={{ flex: 1 }}><b>Create My Morning</b><span className="d">From AED {fromPrice()}</span></span>
               <Icon name="arrow" size={22} stroke={1.8} />
             </Link>
             <Link to={state.businessUser ? '/business' : '/business/people'} className="entry plain">
-              <Icon name="brief" size={24} stroke={1.6} />
+              <span className="entry-ico"><Icon name="group" size={24} stroke={1.6} /></span>
               <span style={{ flex: 1 }}><b>Group &amp; Business Breakfast</b><span className="d" style={{ color: 'var(--text-3)', opacity: 1 }}>For family, friends, teams &amp; meetings</span></span>
               <Icon name="arrow" size={22} stroke={1.8} />
             </Link>
@@ -161,7 +161,7 @@ export default function Home() {
           </div>
           <div className="home-closing-actions">
             <Link to="/start" className="entry gold">
-              <Icon name="sunny" size={24} stroke={1.6} />
+              <span className="entry-ico"><Icon name="user" size={22} stroke={1.7} /></span>
               <span style={{ flex: 1 }}><b>Create My Morning</b></span>
               <Icon name="arrow" size={22} stroke={1.8} />
             </Link>

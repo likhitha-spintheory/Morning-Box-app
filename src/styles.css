@@ -343,6 +343,10 @@ body.sheet-open { overflow: hidden; }
 .entry.plain { background: var(--white); border: 1.5px solid var(--line); color: var(--espresso); }
 .entry b { display: block; font-size: 18px; font-weight: 600; line-height: 1.25; }
 .entry span.d { font-size: 15px; opacity: .85; }
+/* Hessam 3 Dec: one person for Create My Morning, a group for Group & Business, each in a round badge. */
+.entry .entry-ico { flex: none; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 999px; }
+.entry.gold .entry-ico { background: rgba(255, 250, 238, .55); color: var(--on-gold); }
+.entry.plain .entry-ico { background: var(--sand-soft); color: var(--espresso); }
 .home-wide { max-width: 1200px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 48px); }
 /* Hero: one column on phones (text, photo, actions); text + actions beside the photo on desktop (MB-DSN-001 §5, §8). */
 .home-hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; padding-top: 12px; padding-bottom: 8px; }
