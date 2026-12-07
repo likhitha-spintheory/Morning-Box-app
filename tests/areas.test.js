@@ -42,3 +42,36 @@ test('service areas: DIFC only at launch; Phase 2 area accepted once switched on
   assert.equal(meydan.body.error, 'area_unavailable', 'an area that is off is refused');
   await ops('PUT', '/admin/areas', { active: ['DIFC'] });
 });
+
+test('launch areas (client 7 Dec): Meydan One, Sobha Hartland I and Meydan; DIFC and Downtown off', async () => {
+  const { placeArea, placeProblem } = await import('../src/domain/places.js');
+  const { areaAt } = await import('../server/geo.js');
+  assert.equal(placeArea('Azizi Riviera 46'), 'Meydan One');
+  assert.equal(placeArea('Meydan One Mall'), 'Meydan One');
+  assert.equal(placeArea('Sobha Hartland, Creek Vistas A'), 'Sobha Hartland I');
+  assert.equal(placeArea('Hartland Greens'), 'Sobha Hartland I');
+  assert.equal(placeArea('Sobha Hartland II, Tower 3'), 'outside');
+  assert.equal(placeArea('Meydan Grandstand'), 'Meydan');
+  assert.equal(placeArea('Nad Al Sheba 1 villa 12'), 'Meydan');
+  assert.equal(placeArea('District One villa 4'), 'outside');
+  assert.equal(areaAt(25.1617, 55.3044), 'Meydan One');
+  assert.equal(areaAt(25.1800, 55.3100), 'Sobha Hartland I');
+  assert.equal(areaAt(25.1450, 55.2800), 'Meydan');
+  const launch = ['Meydan One', 'Sobha Hartland I', 'Meydan'];
+  assert.equal((await ops('PUT', '/admin/areas', { active: launch })).status, 200);
+  assert.deepEqual((await call('GET', '/config')).body.areas, launch);
+  assert.equal(placeProblem({ building: 'Gate Village 3', area: 'Meydan' })?.code, 'area_unavailable', 'DIFC is off');
+  assert.equal(placeProblem({ building: 'Azizi Riviera 12', area: 'Meydan' })?.code, 'area_mismatch');
+  assert.equal(placeProblem({ building: 'Azizi Riviera 12', area: 'Meydan One' }), null);
+  const { devCode } = (await call('POST', '/auth/otp', { mobile: '500000302' })).body;
+  const token = (await call('POST', '/auth/verify', { mobile: '500000302', code: devCode, firstName: 'Sara' })).body.token;
+  await call('PUT', '/me/profile', profile, token);
+  const at = i => ({ ...day(), date: orderableDates(new Date(), 14).map(isoDate)[i] });
+  const ok = await call('POST', '/orders', { days: [at(5)], address: { building: 'Sobha Hartland, Creek Vistas A', unit: '1203', area: 'Sobha Hartland I', handover: 'reception' } }, token);
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  assert.equal(ok.body.days[0].address.area, 'Sobha Hartland I');
+  const difc = await call('POST', '/orders', { days: [at(6)], address: { building: 'Index Tower', unit: '12', area: 'DIFC', handover: 'reception' } }, token);
+  assert.equal(difc.body.error, 'area_unavailable');
+  assert.match(difc.body.message, /Meydan One \(Azizi Riviera\), Sobha Hartland I and Meydan only/);
+  await ops('PUT', '/admin/areas', { active: ['DIFC'] });
+});

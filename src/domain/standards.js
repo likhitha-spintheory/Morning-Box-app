@@ -247,12 +247,15 @@ export function cutoffFor(dateIso) {
 export const isBeforeCutoff = (dateIso, now = new Date()) => now < cutoffFor(dateIso);
 
 /* ---------- MB-PRD-001 §3 · Service areas, launched sequentially ----------
-   Phase 1 DIFC (pilot), Phase 2 Downtown Dubai, Phase 3 Meydan One. Morning Box
-   switches areas on in Admin → Company; only active areas accept deliveries. */
+   Client 7 Dec: the launch areas are Meydan One (Azizi Riviera), Sobha Hartland I and Meydan; DIFC and Downtown
+   Dubai are switched off for now. Morning Box switches areas on in Admin → Company; only active areas accept
+   deliveries. Ids are stored on addresses and orders, so they never change ('Meydan One' keeps its id). */
 export const SERVICE_AREAS = [
-  { id: 'DIFC', label: 'DIFC', phase: 1 },
-  { id: 'Downtown Dubai', label: 'Downtown Dubai', phase: 2 },
-  { id: 'Meydan One', label: 'Meydan One', phase: 3 }
+  { id: 'Meydan One', label: 'Meydan One (Azizi Riviera)', phase: 1 },
+  { id: 'Sobha Hartland I', label: 'Sobha Hartland I', phase: 1 },
+  { id: 'Meydan', label: 'Meydan', phase: 1 },
+  { id: 'DIFC', label: 'DIFC', phase: 2 },
+  { id: 'Downtown Dubai', label: 'Downtown Dubai', phase: 2 }
 ];
 export const ACTIVE_AREAS = ['DIFC'];
 export function applyAreas(list) {

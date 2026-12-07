@@ -143,7 +143,7 @@ function terms(v) {
         ['Item missing, wrong, damaged, unsafe or not delivered', 'Report it in the app; you get a refund, replacement or other remedy required by law.'],
         ['Delivery fails because of wrong details or no one available', 'Treated as delivered if the courier followed your instructions; we will still help where we can.']
       ] } },
-      { p: 'Delivery is available only in the areas and windows shown at checkout. The initial service area is Dubai International Financial Centre (DIFC). Some buildings restrict courier access; add clear handover instructions (lobby, reception, floor, contact number).' },
+      { p: 'Delivery is available only in the areas and windows shown at checkout. Some buildings restrict courier access; add clear handover instructions (lobby, reception, floor, contact number).' },
       { p: 'If an event outside anyone’s reasonable control (for example severe weather, road closures, official restrictions or a utility outage) prevents delivery, we will tell you promptly and refund any Order that cannot be delivered.' },
       { h: '9. Allergies, ingredients and food safety' },
       { ul: [
@@ -242,7 +242,7 @@ function refunds(v) {
       ] },
       { h: '6. Delivery' },
       { ul: [
-        'Area: initially DIFC, Dubai. The checkout shows whether your address is covered.',
+        'Area: the Dubai areas shown in the app. The checkout shows whether your address is covered.',
         v.fee > 0
           ? `Delivery fee: AED ${v.fee} per delivery day (VAT included where applicable), for door or reception delivery. Free delivery on any day whose food subtotal, including extras and before discounts, is above AED ${v.freeOver}. Delivery is carried out by a delivery partner that Morning Box arranges. The fee is shown as a separate line at checkout and on your receipt or invoice.`
           : 'Delivery fee: free.',

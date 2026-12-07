@@ -53,6 +53,8 @@ export async function checkCoordinates(a) {
   if (!geocodingConfigured() || !a?.building) return;
   const g = await geocode(String(a.building).slice(0, 120));
   if (!g || !g.precise) return;
+  /* Inside the area the customer chose (neighbouring areas' boxes overlap): accepted. */
+  if (a.area && ACTIVE_AREAS.includes(a.area) && AREA_BOUNDS[a.area] && inside(AREA_BOUNDS[a.area], g.lat, g.lng)) return;
   const at = areaAt(g.lat, g.lng);
   if (!at || !ACTIVE_AREAS.includes(at)) throw new ApiError(400, 'area_unavailable', areaMessage());
   if (a.area && ACTIVE_AREAS.includes(a.area) && a.area !== at) {

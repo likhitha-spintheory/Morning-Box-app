@@ -307,7 +307,7 @@ export function Company({ data, act, busy, call }) {
         <div className="stack gap-8">{areas.map(a => (
           <label key={a.id} className="row xs" style={{ gap: 8, justifyContent: 'flex-start' }}>
             <input type="checkbox" checked={a.active} onChange={e => setAreas(list => list.map(x => (x.id === a.id ? { ...x, active: e.target.checked } : x)))} />
-            <b>{a.label}</b>, Phase {a.phase}
+            <b>{a.label}</b>
           </label>
         ))}</div>
         <button type="button" className="btn-secondary" style={{ width: 'auto', alignSelf: 'flex-start' }} disabled={busy || !areas.some(a => a.active)}

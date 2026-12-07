@@ -215,7 +215,7 @@ export function saveGlutenFree(input = {}) {
 }
 applyGlutenFree(read('glutenFree') ?? false);
 
-/* ---------- Service areas (MB-PRD-001 §3): Phase 1 DIFC, then Downtown Dubai, then Meydan One ---------- */
+/* ---------- Service areas (MB-PRD-001 §3): switched on and off in Admin → Company ---------- */
 export const getAreas = () => ({ areas: SERVICE_AREAS.map(a => ({ ...a, active: ACTIVE_AREAS.includes(a.id) })) });
 export function saveAreas(input = {}) {
   const ids = SERVICE_AREAS.map(a => a.id);

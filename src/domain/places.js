@@ -5,11 +5,16 @@
 import { ACTIVE_AREAS, SERVICE_AREAS } from './standards.js';
 
 /* Names that identify each service area (used to spot an address in another area). */
+/* Checked in this order: Meydan One and Sobha Hartland before the plain "Meydan" names. */
 const AREA_NAMES = {
+  'Meydan One': ['meydan one', 'azizi riviera', 'riviera', 'meydan one mall', 'meydan avenue'],
+  'Sobha Hartland I': ['sobha hartland 1', 'sobha hartland i', 'sobha hartland', 'hartland', 'hartland greens', 'creek vistas', 'sobha creek vistas'],
+  Meydan: ['meydan', 'the meydan', 'meydan hotel', 'meydan grandstand', 'meydan racecourse', 'grandstand', 'nad al sheba'],
   DIFC: ['difc', 'dubai international financial centre', 'dubai international financial center', 'gate village', 'the gate building', 'index tower', 'burj daman', 'icd brookfield', 'liberty house', 'limestone house', 'central park towers', 'sky gardens', 'park towers difc'],
   'Downtown Dubai': ['downtown dubai', 'downtown', 'burj khalifa', 'dubai mall', 'boulevard plaza', 'mohammed bin rashid boulevard', 'souk al bahar', 'old town', 'opera district', 'dubai opera', 'burj views', 'south ridge', 'the lofts', 'act one act two', 'burj royale', 'vida residence downtown', 'address downtown', 'emaar square'],
-  'Meydan One': ['meydan', 'azizi riviera', 'riviera', 'sobha hartland', 'hartland', 'district one', 'mbr city', 'mohammed bin rashid city', 'nad al sheba', 'meydan one']
 };
+/* Next to a service area but not in it: checked before the area names (Sobha Hartland II is not Sobha Hartland I). */
+const NEARBY_OUTSIDE = ['sobha hartland 2', 'sobha hartland ii', 'hartland 2', 'hartland ii', 'district one', 'district 1'];
 /* Dubai and UAE places outside every service area. */
 const OUTSIDE = [
   'business bay', 'dubai marina', 'marina', 'jlt', 'jumeirah lake towers', 'jumeirah lakes towers', 'jbr', 'jumeirah beach residence',
@@ -24,11 +29,15 @@ const OUTSIDE = [
 
 /* Approximate boundaries for the coordinate check on the server (degrees; confirm with operations before relying on
    them for a new area). DIFC: Sheikh Zayed Rd / Al Saada St / Financial Centre Rd; Downtown: around Burj Khalifa and
-   the Boulevard; Meydan One: Meydan / MBR City District One. */
+   the Boulevard; Meydan One: Azizi Riviera and Meydan One along the canal; Sobha Hartland I: between Al Khail Rd and
+   Ras Al Khor; Meydan: the racecourse, Grandstand and Nad Al Sheba side. The three Meydan-side boxes overlap on
+   purpose (neighbouring communities): an address inside the area the customer chose is always accepted. */
 export const AREA_BOUNDS = {
+  'Meydan One': { south: 25.1450, north: 25.1750, west: 55.2900, east: 55.3250 },
+  'Sobha Hartland I': { south: 25.1680, north: 25.1920, west: 55.2950, east: 55.3250 },
+  Meydan: { south: 25.1350, north: 25.1750, west: 55.2700, east: 55.3150 },
   DIFC: { south: 25.2055, north: 25.2195, west: 55.2745, east: 55.2875 },
-  'Downtown Dubai': { south: 25.1850, north: 25.2050, west: 55.2620, east: 55.2900 },
-  'Meydan One': { south: 25.1430, north: 25.1800, west: 55.2850, east: 55.3250 }
+  'Downtown Dubai': { south: 25.1850, north: 25.2050, west: 55.2620, east: 55.2900 }
 };
 
 const norm = s => ` ${String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim()} `;
@@ -44,6 +53,7 @@ export function areaMessage() {
 /** The area a piece of address text names: an area id, 'outside', or null when it names no known place. */
 export function placeArea(text) {
   const t = norm(text);
+  if (NEARBY_OUTSIDE.some(n => has(t, n))) return 'outside';
   for (const [area, names] of Object.entries(AREA_NAMES)) if (names.some(n => has(t, n))) return area;
   return OUTSIDE.some(n => has(t, n)) ? 'outside' : null;
 }
