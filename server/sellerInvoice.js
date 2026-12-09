@@ -10,6 +10,9 @@
    Credit notes: a cancelled morning, a changed morning (or one whose multi-day discount changed) and a refund each get
    a credit note from the same bakery against the original invoice; a changed morning then gets a new invoice. */
 import { Router } from 'express';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { db, json, parse } from './db.js';
 import { SUPPLIER, VAT_RATE } from './company.js';
 import { isFinal } from './allocation.js';
@@ -38,6 +41,14 @@ db.exec(`CREATE TABLE IF NOT EXISTS seller_invoices (
 )`);
 /* One live invoice per bakery per morning; a credited (voided) one may be followed by a new one. */
 db.exec("CREATE UNIQUE INDEX IF NOT EXISTS seller_invoices_live ON seller_invoices (kind, order_id, day_date, bakery_id) WHERE type = 'invoice' AND voided = 0");
+
+/* Small black-and-white Morning Box logo in the invoice header (client, 9 Dec 2026). The page embeds it, so a
+   downloaded invoice or PDF shows it offline; emails link to it on the site (most mail apps block embedded images). */
+const LOGO_FILE = 'assets/morningbox-invoice-logo.png';
+let logoData = '';
+try { logoData = `data:image/png;base64,${readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'public', LOGO_FILE)).toString('base64')}`; } catch { /* no logo file: text only */ }
+const siteBase = () => (process.env.APP_URL || '').split(',')[0].trim().replace(/\/+$/, '');
+const logoSrc = page => (page || !siteBase() ? logoData : `${siteBase()}/${LOGO_FILE}`);
 
 const r2 = n => Math.round(n * 100) / 100;
 const money = n => `AED ${r2(n).toFixed(2)}`;
@@ -290,7 +301,7 @@ export function invoiceHtml(inv, { page = false } = {}) {
       : sum(credit ? 'إجمالي المبلغ المسترد' : 'الإجمالي', credit ? 'Total credited' : 'Total', money(inv.total), true));
   const body = `<div dir="rtl" lang="ar" style="font-family:Arial,Tahoma,Helvetica,sans-serif;color:#111;max-width:720px;margin:0 auto;padding:24px;background:#fff;text-align:right">
 <table width="100%" style="border-collapse:collapse;border-bottom:1px solid #999"><tr>
-<td style="padding-bottom:12px"><div style="font-size:16px;font-weight:bold">مورنينغ بوكس</div>${en('Morning Box')}</td>
+<td style="padding-bottom:12px">${logoSrc(page) ? `<img src="${esc(logoSrc(page))}" width="96" height="48" alt="Morning Box" style="display:block;border:0;width:96px;height:auto;margin:0 0 4px auto">` : ''}<div style="font-size:13px;font-weight:bold">مورنينغ بوكس</div>${en('Morning Box')}</td>
 <td style="padding-bottom:12px;text-align:left;font-size:12px;font-weight:bold">${ltr(esc(inv.no))}</td></tr></table>
 <table width="100%" style="border-collapse:collapse;margin:20px 0 16px"><tr>
 <td style="vertical-align:bottom"><div style="font-size:32px;font-weight:bold">${arTitle}</div><div style="font-size:13px;color:#444">نسخة العميل</div></td>
