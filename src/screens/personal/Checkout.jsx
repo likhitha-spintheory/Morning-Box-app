@@ -1,3 +1,4 @@
+import SoldBy from '../../components/SoldBy.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { get, post, put, applySession, ownerOf, setToken, resetPersonal, newIdempotencyKey, download, track, goToPayment, signIn } from '../../api.js';
@@ -470,6 +471,8 @@ export function ReviewPay() {
   /* One key per checkout: a double tap or a retry after a lost response never creates a second order. */
   const [idemKey] = useState(newIdempotencyKey);
   const [serverTotal, setServerTotal] = useState(null);
+  /* No bakery near the address can take the whole order: Pay is off until the dates change. */
+  const [unavailable, setUnavailable] = useState(false);
   /* Morning Box credit from service recovery is used automatically. */
   const [credit, setCredit] = useState(0);
   /* Launch discounts: is this the customer's first order, and any promo code they entered. */
@@ -513,21 +516,23 @@ export function ReviewPay() {
     return false;
   };
 
+  /* The mornings as sent to the server: used for "Sold by" before payment and to place the order. */
+  const orderBody = () => ({
+    ...(priced.promo?.applied ? { promoCode: promo.code } : {}), address: addrOf(dates[0]),
+    ...(!state.user?.mobile ? { contactMobile: dl.contactMobile || '' } : {}),
+    days: dates.map(iso => {
+      const c = plan.days[iso].cfg;
+      return { date: iso, context: c.context, ...(c.preference ? { preference: c.preference } : {}), recipeId: c.recipeId, components: c.components, size: c.size, addons: c.addons, danishFlavour: c.danishFlavour, window: win(iso), address: addrOf(iso) };
+    })
+  });
+
   const pay = async () => {
     setEmailTouched(true);
     if (emailBad) return;
     setPaying(true); setError('');
     try {
       if (!(await syncProfile())) return;
-      const order = await post('/orders', {
-        idempotencyKey: idemKey, expectedTotal: payTotal, ...(priced.promo?.applied ? { promoCode: promo.code } : {}),
-        method: method === 'apple' ? 'apple' : 'card', email: email.trim(), address: addrOf(dates[0]),
-        ...(!state.user?.mobile ? { contactMobile: dl.contactMobile || '' } : {}),
-        days: dates.map(iso => {
-          const c = plan.days[iso].cfg;
-          return { date: iso, context: c.context, ...(c.preference ? { preference: c.preference } : {}), recipeId: c.recipeId, components: c.components, size: c.size, addons: c.addons, danishFlavour: c.danishFlavour, window: win(iso), address: addrOf(iso) };
-        })
-      });
+      const order = await post('/orders', { idempotencyKey: idemKey, expectedTotal: payTotal, method: method === 'apple' ? 'apple' : 'card', email: email.trim(), ...orderBody() });
       if (order.checkout) return goToPayment(order.checkout);   // card payment page; comes back to #/pay/<id>
       set(s => afterPersonalOrder(s, order));
       nav(`/orders/${order.id}/confirmed`, { replace: true });
@@ -587,6 +592,7 @@ export function ReviewPay() {
           <hr className="divider" />
           <div className="sr" style={{ fontSize: 22, fontWeight: 700 }}><span>Total</span><span>AED {aed(payTotal - creditUsed)}</span></div>
           <Savings amount={priced.discount} />
+          <SoldBy path="/orders/sellers" body={orderBody()} changeTo="/plan/dates" onUnavailable={setUnavailable} />
           <PromoField kind="personal" promo={promo} onChange={p => { setPromo(p); setServerTotal(null); }} result={priced.promo} />
           {PRICING.indicative && <span className="xs">Prices are indicative during our pilot.</span>}
         </section>
@@ -616,7 +622,7 @@ export function ReviewPay() {
         <ErrorBanner>{error}</ErrorBanner>
       </main>
       <Footer sheet>
-        <button className="btn" onClick={pay} disabled={paying}><Icon name="lock" size={20} stroke={1.8} />{paying ? 'Processing…' : `Pay AED ${aed(payTotal - creditUsed)}`}</button>
+        <button className="btn" onClick={pay} disabled={paying || unavailable}><Icon name="lock" size={20} stroke={1.8} />{paying ? 'Processing…' : `Pay AED ${aed(payTotal - creditUsed)}`}</button>
       </Footer>
     </Screen>
   );

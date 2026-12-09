@@ -46,7 +46,7 @@ function financeOf(kind, d) {
   const payBase = d.gross ?? (kind === 'business' ? d.total : d.price - (d.delivery_fee || 0));
   const fulfilled = d.stage === 3 || (d.bakery_state && d.bakery_state !== 'Unable to Fulfil');
   const payout = Object.fromEntries(db.prepare('SELECT id, payout_pct FROM bakeries').all().map(b => [b.id, b.payout_pct]));
-  const bakeryPayable = fulfilled ? parts.reduce((t, p) => t + payBase * (p.boxes / boxes) * (payout[p.bakeryId] ?? 60) / 100, 0) : 0;
+  const bakeryPayable = fulfilled ? parts.reduce((t, p) => t + payBase * (p.boxes / boxes) * (payout[p.bakeryId] ?? 85) / 100, 0) : 0;
   const deliveryCost = fulfilled ? DELIVERY_COST.perDelivery : 0;
   const refunds = d.refund || 0;
   return { payment, discount: round(discount), refunds, bakeryPayable: round(bakeryPayable), deliveryCost, margin: round(payment - refunds - bakeryPayable - deliveryCost) };

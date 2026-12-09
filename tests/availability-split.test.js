@@ -44,14 +44,19 @@ const bakery = name => db.prepare('SELECT id FROM bakeries WHERE name = ?').get(
 const condition = async (id, date, capacity) => (await ops('POST', `/admin/bakeries/${id}/conditions`, { date, kind: 'Reduced Capacity', capacity })).body.conditions.find(c => c.date === date).id;
 
 /* 10 boxes: 8 savoury + 2 tree-nut-free (only A makes those). A and B have room for 6 each → split A (2 special + 4) / B (4). */
+/* New orders are never split (client, 9 Dec 2026). These tests follow an order placed before that rule, split
+   between A (the 2 nut-free Specials + 4 general) and B (4 general): it is placed on a free date, then moved to
+   `date` with that split, as the old allocation wrote it. */
 async function splitOrder(mobile, date) {
   const u = await signIn(mobile);
   await call('POST', '/business/account', { company: 'Split Co', email: `ops${mobile}@split.example` }, u);
-  const o = await call('POST', '/business/orders', { days: [{ date, window: 'w2', people: 10,
+  const o = await call('POST', '/business/orders', { days: [{ date: dates[12], window: 'w2', people: 10,
     lines: [{ recipeId: 'savory.flexible.regular', size: 'regular', qty: 8 }], specials: [{ dietary: [], allergies: ['treenut'], qty: 2 }],
     delivery: { company: 'Split Co', building: 'Index Tower', office: '21', contact: 'Omar', mobile: '55 123 4567' } }] }, u);
   assert.equal(o.status, 201, JSON.stringify(o.body));
-  await ok('POST', '/allocate', { date });
+  const [A, B] = ['Partner Bakery A', 'Partner Bakery B'].map(bakery);
+  const split = [{ bakeryId: A, boxes: 6, items: [{ entry: 1, qty: 2 }, { entry: 0, qty: 4 }] }, { bakeryId: B, boxes: 4, items: [{ entry: 0, qty: 4 }] }];
+  db.prepare('UPDATE business_days SET date = ?, seller_fixed = 0, allocation = ? WHERE order_id = ?').run(date, JSON.stringify(split), o.body.id);
   const d = db.prepare('SELECT * FROM business_days WHERE order_id = ?').get(o.body.id);
   return { u, o: o.body, id: d.id };
 }

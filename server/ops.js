@@ -186,7 +186,7 @@ opsRouter.get('/report', (req, res) => {
     /* Bakery payable: each bakery's share of the breakfast price at its agreed payout percentage (BKY §11).
        Discounts are Morning Box's cost, not the bakery's: payable uses the food price before discounts. The delivery fee
        is not the bakery's (Launch Delivery Requirements): it is never part of the bakery's share. */
-    const payable = fulfilled ? x.parts.reduce((t, p) => t + x.payBase * (p.boxes / x.boxes) * (payout[p.bakeryId] ?? 60) / 100, 0) : 0;
+    const payable = fulfilled ? x.parts.reduce((t, p) => t + x.payBase * (p.boxes / x.boxes) * (payout[p.bakeryId] ?? 85) / 100, 0) : 0;
     finance.payments += x.price; finance.refunds += x.refunds; finance.bakeryPayable += payable; finance.deliveryCost += fulfilled ? deliveryCost : 0;
   }
   finance.margin = finance.payments - finance.refunds - finance.bakeryPayable - finance.deliveryCost;

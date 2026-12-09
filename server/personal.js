@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { randomBytes } from 'node:crypto';
 import { db, json, parse, tx, logEvent } from './db.js';
 import { invoiceParties } from './invoice.js';
+import { invoicesOf, sellersView, issueAndEmailOrder, syncOrderInvoices } from './sellerInvoice.js';
 import { SUPPLIER, VAT_RATE, SUPPORT, TERMS_VERSION, LEGAL } from './company.js';
 import { logConsent, setMarketing } from './consent.js';
 import { geoCheck, checkCoordinates } from './geo.js';
@@ -18,7 +19,7 @@ import { startCheckout, registerCheckoutHandler, recordPayment } from './payment
 import { sendOrderEmail, sendSupportAlert, mailConfigured } from './mail.js';
 import { whatsappConfigured } from './whatsapp.js';
 import { DEV } from './env.js';
-import { assertAllocatable, personalUnits, reallocateProvisional, isFinal } from './allocation.js';
+import { assertAllocatable, personalUnits, reallocateProvisional, isFinal, pickSellers } from './allocation.js';
 import { activeBakeries, danishFlavours, cleanPhoto } from './rules.js';
 import { openSafetyCheck } from './days.js';
 import { pricingSnapshot } from '../src/domain/standards.js';
@@ -309,6 +310,7 @@ export function serializeOrders(orders) {
   const names = bakeryNames();
   return orders.map(o => {
     const own = days.filter(d => d.order_id === o.id);
+    const sellerInv = invoicesOf('personal', o.id);
     return {
       id: o.id, createdAt: o.created_at, email: o.email || '', method: o.payment_method,
       total: roundAed(own.filter(d => !d.cancelled).reduce((t, d) => t + d.price, 0)),
@@ -321,7 +323,7 @@ export function serializeOrders(orders) {
         /* DLV §5–6: the customer sees a missed delivery, a breakfast we couldn't prepare, and any refund. */
         problem: ['Failed', 'Not Fulfilled'].includes(d.delivery_state) && d.stage < 3 ? d.delivery_state : null, recoveryRefund: !d.cancelled ? d.refund || 0 : 0, lateNote: d.stage < 3 && !d.cancelled ? d.late_note || null : null, stage: d.cancelled ? -1 : d.stage,
         /* Prepared by [Partner Bakery] once the final allocation has been made (FLW §9, PRD §11). */
-        bakery: d.bakery_id && isFinal(d.date) ? names[d.bakery_id] || null : null, deliveredAt: d.delivered_at, deliveryPoint: d.delivery_point,
+        bakery: d.bakery_id && isFinal(d.date) ? names[d.bakery_id] || null : null, invoices: sellerInv[d.date] || [], deliveredAt: d.delivered_at, deliveryPoint: d.delivery_point,
         /* "Needs review" only while the customer can act on it; after the cutoff, operations handles it (safetyCheck). */
         safetyReview: !!d.safety_hold && editableDay(d),
         safetyCheck: !d.cancelled && d.stage < 3 && d.date >= dubaiTodayIso() && !editableDay(d) && (!!d.safety_hold || openSafetyCheck('personal', d.id)),
@@ -403,7 +405,8 @@ function preparePersonalOrder(userId, body) {
   if (body.expectedTotal !== undefined && Number(body.expectedTotal) !== total) {
     throw new ApiError(409, 'price_changed', `Your total is now AED ${aed(total)}. Please check it and pay again.`, { total, prices: built.map(b => ({ date: b.date, price: b.price })) });
   }
-  const capacity = () => built.forEach(b => { assertCapacity(b.date, b.window, 1); assertAllocatable(b.date, [{ kind: 'personal', window: b.window, area: b.address.area, boxes: 1, units: personalUnits(b.cfg, b.trace.inputs) }]); });
+  /* Capacity, and the seller of each morning: the bakery serving the delivery area, chosen before payment (client, 9 Dec 2026). */
+  const capacity = () => { built.forEach(b => assertCapacity(b.date, b.window, 1)); return pickSellers(built.map(b => ({ kind: 'personal', date: b.date, window: b.window, area: b.address.area, boxes: 1, units: personalUnits(b.cfg, b.trace.inputs) }))); };
   return { profile, built, total, address, method, email, capacity, priced };
 }
 
@@ -412,7 +415,7 @@ function createPersonalOrder(userId, body, payment, key = null) {
   const { profile, built, total, address, method, email, capacity, priced } = preparePersonalOrder(userId, body);
   const id = newOrderId('MB', 'orders');
   const order = tx(() => {
-    capacity();
+    const sellers = capacity();
     /* Morning Box credit (service recovery) is used first; the card pays the rest. */
     const credit = roundAed(total - payment.amount);
     if (credit < 0 || credit > creditBalance(userId) + 0.001) throw new ApiError(409, 'credit_changed', 'Your Morning Box credit changed while you were paying. Your payment is being refunded. Please order again.');
@@ -420,8 +423,8 @@ function createPersonalOrder(userId, body, payment, key = null) {
       .run(id, userId, email || null, method, payment.ref || 'credit', total, key, credit, payment.provider === 'stripe' ? 'captured' : 'captured_demo');
     recordPayment('personal', id, payment);
     if (credit > 0) db.prepare('INSERT INTO customer_credits (user_id, amount, reason, ref) VALUES (?, ?, ?, ?)').run(userId, -credit, 'Used on order', id);
-    const ins = db.prepare('INSERT INTO order_days (order_id, date, window, context, cfg, trace, price, address, gross, discount, discount_basis, discount_lines, delivery_fee) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-    built.forEach(b => ins.run(id, b.date, b.window, b.cfg.context, json(b.cfg), json(b.trace), b.price, json(b.address), b.gross, b.discount, json(b.basis), json(b.discountLines), b.fee));
+    const ins = db.prepare('INSERT INTO order_days (order_id, date, window, context, cfg, trace, price, address, gross, discount, discount_basis, discount_lines, delivery_fee, bakery_id, seller_fixed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)');
+    built.forEach((b, i) => ins.run(id, b.date, b.window, b.cfg.context, json(b.cfg), json(b.trace), b.price, json(b.address), b.gross, b.discount, json(b.basis), json(b.discountLines), b.fee, sellers[i][0].bakeryId));
     if (priced.promo?.applied) db.prepare('UPDATE orders SET promo_code = ? WHERE id = ?').run(priced.promo.code, id);
     recordPromo(priced, { userId, kind: 'personal', orderId: id });
     db.prepare(`INSERT INTO addresses (user_id, building, unit, area, handover, notes, default_window) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -437,6 +440,7 @@ function createPersonalOrder(userId, body, payment, key = null) {
   logEvent(id, null, 'placed', `Order placed and paid, AED ${aed(total)}${order.credit_used ? ` (AED ${aed(order.credit_used)} credit used)` : ''}`);
   notify(userId, id, 'confirmed', `Order ${id} is confirmed: ${built.length} morning${built.length > 1 ? 's' : ''}, AED ${aed(total)}.`);
   sendOrderEmail(order);
+  issueAndEmailOrder('personal', id);
   return id;
 }
 registerCheckoutHandler('personal_order', (userId, payload, payment) => createPersonalOrder(userId, payload.body, payment, payload.key));
@@ -451,6 +455,13 @@ registerCheckoutHandler('personal_order', (userId, payload, payment) => createPe
  * Response: 201 with the order when nothing is left to pay by card (or in demo mode), otherwise
  * 202 { checkout: { id, url } } — the app opens `url` and comes back to #/pay/<id> (server/payments.js).
  */
+/** Who sells this order (shown as "Sold by" before payment): same checks as placing it, nothing saved. */
+personalRouter.post('/orders/sellers', requireUser, (req, res) => {
+  const { built, capacity } = preparePersonalOrder(req.userId, req.body);
+  const sellers = capacity();
+  res.json({ days: sellersView(built.map((b, i) => ({ date: b.date, parts: sellers[i] }))) });
+});
+
 personalRouter.post('/orders', requireUser, geoCheck, (req, res, next) => {
   const key = idemKey(req.body.idempotencyKey);
   if (key) {
@@ -528,7 +539,7 @@ function editPersonalDay(userId, orderId, date, body, payment = null) {
     if (window !== day.window) assertCapacity(day.date, window, 1, { excludeOrderDay: day.id });
     /* The changed breakfast must still be makeable by a bakery with capacity (DLV §8). */
     /* Bakery capacity is per day and, where set, per delivery window (MB-B2B-001 §9). */
-    if (b || window !== day.window || addressChanged) assertAllocatable(day.date, [{ kind: 'personal', window, area: address.area, boxes: 1, units: b ? personalUnits(b.cfg, b.trace.inputs) : personalUnits(parse(day.cfg), parse(day.trace).inputs) }], { exclude: [`personal:${day.id}`] });
+    if (b || window !== day.window || addressChanged) assertAllocatable(day.date, [{ kind: 'personal', window, area: address.area, boxes: 1, units: b ? personalUnits(b.cfg, b.trace.inputs) : personalUnits(parse(day.cfg), parse(day.trace).inputs) }], { exclude: [`personal:${day.id}`], seller: day.seller_fixed ? day.bakery_id : null });
     if (b) {
       db.prepare('UPDATE order_days SET cfg = ?, trace = ?, price = ?, context = ?, window = ?, safety_hold = 0, gross = ?, discount = ?, discount_lines = ?, delivery_fee = ? WHERE id = ?')
         .run(json(b.cfg), json(b.trace), b.price, b.cfg.context, window, b.gross, b.discount, json(b.discountLines), b.fee, day.id);
@@ -544,6 +555,8 @@ function editPersonalDay(userId, orderId, date, body, payment = null) {
     if (changes.length) logEvent(order.id, day.date, 'changed', `You changed ${changes.join(', ')}`);
   });
   if (b || addressChanged) reallocateProvisional([day.date]);
+  /* The bakery's invoice follows the change: credit note for the old one, a new invoice for the changed morning. */
+  syncOrderInvoices('personal', order.id);
   return { order };
 }
 registerCheckoutHandler('personal_change', (userId, p, payment) => { editPersonalDay(userId, p.orderId, p.date, p.body, payment); return p.orderId; });
@@ -575,6 +588,8 @@ personalRouter.post('/orders/:id/days/:date/cancel', requireUser, (req, res) => 
     });
     logEvent(order.id, day.date, 'cancelled', `You cancelled this morning, ${paidBackText(back)}${clawback ? ` (AED ${aed(clawback)} less, as your other mornings now get a smaller multi-day discount)` : ''}`);
     notify(req.userId, `${order.id}:${day.date}`, 'refund', `Your ${prettyDate(day.date)} morning is cancelled. ${paidBackText(back)}.`);
+    /* Credit note from the bakery for the cancelled morning (and for any morning whose discount changed). */
+    syncOrderInvoices('personal', order.id);
   }
   res.json(serializeOrder(order));
 });

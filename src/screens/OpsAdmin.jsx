@@ -120,7 +120,7 @@ function BakeryForm({ b, catalog, busy, onSave }) {
     areaDistances: Object.fromEntries(LATER_AREAS.map(a => [a.id, b?.areaDistances?.[a.id] ?? ''])),
     glutenFreeCertified: !!b?.glutenFreeCertified, capabilities: b?.capabilities || {}, allProducts: b ? !b.products : false, products: b?.products || [],
     danishFlavours: b?.danishFlavours || [], contactName: b?.contactName || '', contactPhone: b?.contactPhone || '',
-    licenceNo: b?.licenceNo || '', legalName: b?.legalName || '', legalAddress: b?.legalAddress || '', trn: b?.trn || '', licenceExpiry: b?.licenceExpiry || '', bakesOwnBread: !!b?.bakesOwnBread, onboarding: { ...(b?.onboarding || {}) }, readyLeadMinutes: b?.readyLeadMinutes ?? 30, payoutPct: b?.payoutPct ?? 60
+    licenceNo: b?.licenceNo || '', legalName: b?.legalName || '', legalAddress: b?.legalAddress || '', trn: b?.trn || '', licenceExpiry: b?.licenceExpiry || '', bakesOwnBread: !!b?.bakesOwnBread, onboarding: { ...(b?.onboarding || {}) }, readyLeadMinutes: b?.readyLeadMinutes ?? 30, payoutPct: b?.payoutPct ?? 85, nameAr: b?.nameAr || ''
   }));
   const set = k => e => setV(x => ({ ...x, [k]: e.target.value }));
   const toggle = (k, id) => setV(x => ({ ...x, [k]: x[k].includes(id) ? x[k].filter(y => y !== id) : [...x[k], id] }));
@@ -144,13 +144,14 @@ function BakeryForm({ b, catalog, busy, onSave }) {
         {WINDOWS.map(([w, label]) => <Field key={w} label={`Capacity ${label} (optional)`}><input className="input" inputMode="numeric" placeholder="No window limit" value={v.windowCapacity[w]} onChange={e => setV(x => ({ ...x, windowCapacity: { ...x.windowCapacity, [w]: e.target.value } }))} /></Field>)}
         <Field label="Contact name"><input className="input" value={v.contactName} onChange={set('contactName')} /></Field>
         <Field label="Contact phone"><input className="input" value={v.contactPhone} onChange={set('contactPhone')} /></Field>
+        <Field label="Arabic name (on invoices, optional)"><input className="input" dir="rtl" value={v.nameAr} onChange={set('nameAr')} /></Field>
         <Field label="Legal name (seller on customer invoices)"><input className="input" placeholder={v.name} value={v.legalName} onChange={set('legalName')} /></Field>
         <Field label="Registered address (on invoices)"><input className="input" value={v.legalAddress} onChange={set('legalAddress')} /></Field>
         <Field label="VAT TRN (15 digits, if registered)"><input className="input" inputMode="numeric" value={v.trn} onChange={set('trn')} /></Field>
         <Field label="Food business licence no."><input className="input" value={v.licenceNo} onChange={set('licenceNo')} /></Field>
         <Field label="Licence expiry"><input className="input" type="date" value={v.licenceExpiry} onChange={set('licenceExpiry')} /></Field>
         <Field label="Ready-by: minutes before each window"><input className="input" inputMode="numeric" value={v.readyLeadMinutes} onChange={set('readyLeadMinutes')} /></Field>
-        <Field label="Bakery payout (% of breakfast price)"><input className="input" inputMode="decimal" value={v.payoutPct} onChange={set('payoutPct')} /></Field>
+        <Field label="Bakery payout (% of breakfast price; 85% = 15% Studio Nest commission)"><input className="input" inputMode="decimal" value={v.payoutPct} onChange={set('payoutPct')} /></Field>
       </div>
       <label className="row" style={{ gap: 8, justifyContent: 'flex-start' }}><input type="checkbox" checked={v.bakesOwnBread} onChange={e => setV(x => ({ ...x, bakesOwnBread: e.target.checked }))} /> Bakes its own bread in-house (required, MB-BKY-001 §1)</label>
       <span className="label">Onboarding gate (Master Plan §6.1): all required before the first Active</span>

@@ -5,6 +5,7 @@ import {
   Screen, TopBar, Progress, Footer, Icon, Tick, Note, Money, Qty, Chip, Switch, InfoTip, AreaField, areaChosen, PhotoPicker
 } from '../../components/ui.jsx';
 import { useStore, emptyBusiness, normalizeBusiness } from '../../state/store.jsx';
+import SoldBy from '../../components/SoldBy.jsx';
 import { get, post, patch, del, download, applySession, ownerOf, setToken, resetPersonal, newIdempotencyKey, track, goToPayment, signIn } from '../../api.js';
 import { pastedCode, enteredDigits, Agreement, useAgreed, RefundsLink, OffersOptIn } from '../personal/Checkout.jsx';
 import { placeProblem } from '../../domain/places.js';
@@ -1259,6 +1260,8 @@ export function BizReview() {
   /* One key per checkout: double taps and retries never create a second order. */
   const [idemKey] = useState(newIdempotencyKey);
   const [serverTotal, setServerTotal] = useState(null);
+  /* No bakery near the address can take the whole order: Pay is off until the dates change. */
+  const [unavailable, setUnavailable] = useState(false);
   /* Launch discounts: first order (from the account), multi-day, volume and any promo code. */
   const [firstOrder, setFirstOrder] = useState(false);
   const [promo, setPromo] = useState(null);
@@ -1282,24 +1285,28 @@ export function BizReview() {
   const payTotal = serverTotal ?? total;
   const trnBad = inv.wanted && !trnOk(inv.trn);
 
+  /* The order as sent to the server: used for "Sold by" before payment and to place the order. */
+  const orderBody = () => {
+    const snap = { ...(b.orderType ? { type: b.orderType } : {}), company: b.orderType === 'family' ? '' : dl.company.trim(), building: dl.building.trim(), office: dl.office.trim(), area: areaFor(dl.area),
+      contact: dl.contact.trim(), mobile: fmtMobile(mobileDigits(dl.mobile)), notes: dl.notes.trim() };
+    return {
+      idempotencyKey: idemKey, expectedTotal: payTotal, ...(priced.promo?.applied ? { promoCode: promo.code } : {}),
+      mode: b.mode === 'choose' ? 'choose' : 'mix', orderType: b.orderType,
+      invoice: { wanted: b.orderType !== 'family' && inv.wanted, billingName: inv.billingName.trim() || snap.company, address: inv.address.trim(), trn: inv.trn.trim(), po: (inv.po || '').trim() },
+      days: days.map(d => ({
+        date: d.iso, window: d.window, people: d.people,
+        lines: d.lines.filter(l => l.qty > 0).map(l => ({ recipeId: l.recipeId, size: l.size, qty: l.qty })),
+        specials: d.specials.map(x => ({ dietary: x.dietary.slice(), allergies: x.allergies.slice(), qty: x.qty, size: x.size || 'regular' })),
+        delivery: d.delivery ? { ...snap, building: d.delivery.building.trim(), office: d.delivery.office.trim(), area: areaFor(d.delivery.area || dl.area), contact: d.delivery.contact.trim(), mobile: fmtMobile(mobileDigits(d.delivery.mobile)), notes: (d.delivery.notes || '').trim() } : snap
+      }))
+    };
+  };
   const pay = async () => {
     setTrnTouched(true);
     if (trnBad) return;
     setPaying(true); setError('');
-    const snap = { ...(b.orderType ? { type: b.orderType } : {}), company: b.orderType === 'family' ? '' : dl.company.trim(), building: dl.building.trim(), office: dl.office.trim(), area: areaFor(dl.area),
-      contact: dl.contact.trim(), mobile: fmtMobile(mobileDigits(dl.mobile)), notes: dl.notes.trim() };
     try {
-      const order = await post('/business/orders', {
-        idempotencyKey: idemKey, expectedTotal: payTotal, ...(priced.promo?.applied ? { promoCode: promo.code } : {}),
-        mode: b.mode === 'choose' ? 'choose' : 'mix', orderType: b.orderType,
-        invoice: { wanted: b.orderType !== 'family' && inv.wanted, billingName: inv.billingName.trim() || snap.company, address: inv.address.trim(), trn: inv.trn.trim(), po: (inv.po || '').trim() },
-        days: days.map(d => ({
-          date: d.iso, window: d.window, people: d.people,
-          lines: d.lines.filter(l => l.qty > 0).map(l => ({ recipeId: l.recipeId, size: l.size, qty: l.qty })),
-          specials: d.specials.map(x => ({ dietary: x.dietary.slice(), allergies: x.allergies.slice(), qty: x.qty, size: x.size || 'regular' })),
-          delivery: d.delivery ? { ...snap, building: d.delivery.building.trim(), office: d.delivery.office.trim(), area: areaFor(d.delivery.area || dl.area), contact: d.delivery.contact.trim(), mobile: fmtMobile(mobileDigits(d.delivery.mobile)), notes: (d.delivery.notes || '').trim() } : snap
-        }))
-      });
+      const order = await post('/business/orders', orderBody());
       if (order.checkout) return goToPayment(order.checkout);   // card payment page; comes back to #/pay/<id>
       set(s => afterBusinessOrder(s, order));
       nav(`/business/orders/${order.id}/confirmed`, { replace: true });
@@ -1342,6 +1349,7 @@ export function BizReview() {
           <hr className="divider" />
           <div className="sr total"><span>Final total</span><span>AED {aed(payTotal)}</span></div>
           <Savings amount={priced.discount} />
+          <SoldBy path="/business/orders/sellers" body={{ ...orderBody(), idempotencyKey: undefined, expectedTotal: undefined }} changeTo="/business/dates" onUnavailable={setUnavailable} />
           {priced.discount > 0 && <span className="xs">One discount per day, the highest one you qualify for.</span>}
           <PromoField kind="business" promo={promo} onChange={p => { setPromo(p); setServerTotal(null); }} result={priced.promo} />
         </section>
@@ -1371,7 +1379,7 @@ export function BizReview() {
       </main>
       <Footer>
         <ApiErr error={error} />
-        <button className="btn" onClick={pay} disabled={paying}><Icon name="lock" size={16} stroke={2} />{paying ? 'Processing…' : `Pay AED ${aed(payTotal)}`}</button>
+        <button className="btn" onClick={pay} disabled={paying || unavailable}><Icon name="lock" size={16} stroke={2} />{paying ? 'Processing…' : `Pay AED ${aed(payTotal)}`}</button>
       </Footer>
     </Screen>
   );
@@ -1725,6 +1733,7 @@ function DayEditor({ order, day, set, signedIn }) {
 
       <ApiErr error={error} />
       <button type="button" className="btn-secondary" onClick={() => { setError(''); getInvoice(order, signedIn).catch(e => setError(e.message)); }}><Icon name="download" size={18} />{order.invoice?.wanted === false ? 'Download receipt' : 'Download invoice'}</button>
+      {(day.invoices || []).map(no => <button key={no} type="button" className="btn-secondary" onClick={() => { setError(''); download(`/invoices/${no}`, `Morning-Box-invoice-${no}.html`).catch(e => setError(e.message)); }}><Icon name="download" size={18} />{no.includes('-CN-') ? 'Credit note' : 'Bakery invoice'} {no}</button>)}
       {open && !confirmCancel && <button type="button" className="btn-danger" disabled={busy} onClick={() => setConfirmCancel(true)}>Cancel {info.label}</button>}
       {open && confirmCancel && (
         <div className="card stack gap-12" role="alertdialog" aria-labelledby={`bc-${day.date}`}>

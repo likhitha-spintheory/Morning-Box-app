@@ -70,6 +70,11 @@ test('admin manages bakeries: add, suspend, capacity, conditions; allocation fol
   assert.equal(added.status, 201);
   assert.equal(added.body.status, 'Under Review', 'new partners start under review');
   const { o, id } = await order('509100002', dates[1]);
+  /* New orders get their seller at checkout and keep it (client, 9 Dec 2026). This test follows an order placed
+     before that change, which the allocation may still move between bakeries. */
+  assert.equal(db.prepare('SELECT seller_fixed FROM order_days WHERE id = ?').get(id).seller_fixed, 1);
+  assert.ok(db.prepare('SELECT bakery_id FROM order_days WHERE id = ?').get(id).bakery_id, 'seller chosen before payment');
+  db.prepare('UPDATE order_days SET seller_fixed = 0 WHERE id = ?').run(id);
   await ops('POST', '/allocate', { date: dates[1] });
   assert.notEqual(db.prepare('SELECT bakery_id FROM order_days WHERE id = ?').get(id).bakery_id, added.body.id, 'not allocated while under review');
   assert.equal((await ops('POST', `/admin/bakeries/${added.body.id}/status`, { status: 'Active' })).status, 200);
@@ -215,7 +220,7 @@ test('capacity is reserved at order time with the same rules as allocation (OPS 
   await ops('DELETE', `/admin/conditions/${cond.id}`);
 });
 
-test('a business order too big for one bakery is split by line; each bakery hands over its own share', async () => {
+test('an order is never split: too big for every single bakery, the date is unavailable before payment, with other dates', async () => {
   const date = dates[8];
   const A = db.prepare("SELECT id FROM bakeries WHERE name = 'Partner Bakery A'").get().id;
   const B = db.prepare("SELECT id FROM bakeries WHERE name = 'Partner Bakery B'").get().id;
@@ -224,26 +229,26 @@ test('a business order too big for one bakery is split by line; each bakery hand
   for (const [id, cap] of [[A, 6], [B, 6], [C, 0]]) conds.push((await ops('POST', `/admin/bakeries/${id}/conditions`, { date, kind: 'Reduced Capacity', capacity: cap })).body.conditions.find(c => c.date === date).id);
   const u = await signIn('509100012');
   await call('POST', '/business/account', { company: 'Split Co', email: 'ops@split.example' }, u);
-  const o = await call('POST', '/business/orders', { days: [{ date, window: 'w2', people: 10,
+  const body = { days: [{ date, window: 'w2', people: 10,
     lines: [{ recipeId: 'savory.flexible.regular', size: 'regular', qty: 8 }], specials: [{ dietary: [], allergies: ['treenut'], qty: 2 }],
-    delivery: { company: 'Split Co', building: 'Index Tower', office: '21', contact: 'Omar', mobile: '55 123 4567' } }] }, u);
-  assert.equal(o.status, 201, JSON.stringify(o.body));
-  await ops('POST', '/allocate', { date });
-  const row = (await ops('GET', `/dashboard?date=${date}`)).body.rows.find(r => r.kind === 'business' && r.orderId === o.body.id);
-  assert.equal(row.allocation.length, 2, 'split across two bakeries');
-  const aPart = row.allocation.find(p => p.bakeryId === A);
-  assert.ok(aPart.items.some(it => it.entry === 1 && it.qty === 2), 'the nut-free Specials go to the bakery able to make them');
-  const prep = (await ops('GET', `/prep?date=${date}`)).body.bakeries;
-  const bPlan = prep.find(p => p.bakeryId === B);
-  assert.equal(bPlan.packing.find(x => x.ref === o.body.id).boxes, row.allocation.find(p => p.bakeryId === B).boxes, 'B sees only its share');
-  await ops('POST', `/days/business/${row.id}/bakery-state`, { state: 'Ready', qc: { order: true, components: true, size: true, addons: true, allergy: true, swaps: true, freshness: true, packaging: true, labels: true } });
-  assert.equal((await ops('POST', `/days/business/${row.id}/handover`, { boxes: 10, specialBoxes: 2 })).body.error, 'part_required');
-  for (const p of row.allocation) {
-    assert.equal(db.prepare('SELECT delivery_state FROM business_days WHERE id = ?').get(row.id).delivery_state, null, 'out only after every share is dispatched');
-    const special = p.items.filter(it => it.entry === 1).reduce((t, it) => t + it.qty, 0);
-    assert.equal((await ops('POST', `/days/business/${row.id}/handover`, { bakeryId: p.bakeryId, boxes: p.boxes, specialBoxes: special })).status, 200);
-  }
-  assert.equal(db.prepare('SELECT delivery_state FROM business_days WHERE id = ?').get(row.id).delivery_state, 'Out for Delivery');
+    delivery: { company: 'Split Co', building: 'Index Tower', office: '21', contact: 'Omar', mobile: '55 123 4567' } }] };
+  const preview = await call('POST', '/business/orders/sellers', body, u);
+  assert.equal(preview.status, 400);
+  assert.equal(preview.body.error, 'capacity_full');
+  assert.deepEqual(preview.body.details.dates, [date]);
+  assert.ok(preview.body.details.alternatives.length > 0, 'other dates offered');
+  assert.ok(!preview.body.details.alternatives.includes(date));
+  assert.match(preview.body.message, /unavailable.*Available instead/);
+  const o = await call('POST', '/business/orders', body, u);
+  assert.equal(o.status, 400, 'nothing is charged');
+  assert.equal(o.body.error, 'capacity_full');
+  /* On another date one bakery takes the whole order: it is the only seller. */
+  const alt = preview.body.details.alternatives[0];
+  const ok = await call('POST', '/business/orders', { days: [{ ...body.days[0], date: alt }] }, u);
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  const alloc = JSON.parse(db.prepare('SELECT allocation FROM business_days WHERE order_id = ?').get(ok.body.id).allocation);
+  assert.equal(alloc.length, 1, 'one bakery for the whole order');
+  assert.equal(alloc[0].boxes, 10);
   for (const id of conds) await ops('DELETE', `/admin/conditions/${id}`);
 });
 

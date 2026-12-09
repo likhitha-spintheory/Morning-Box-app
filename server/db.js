@@ -428,3 +428,15 @@ addColumns('customer_issues', { photo: 'TEXT' });
    where supported, without requiring a photograph of the customer"), a small data URL. */
 addColumns('order_days', { delivery_photo: 'TEXT' });
 addColumns('business_days', { delivery_photo: 'TEXT' });
+/* Arabic trading name of a bakery, printed on its invoices to customers. */
+addColumns('bakeries', { name_ar: 'TEXT' });
+/* The bakery chosen before payment and shown as the seller at checkout; it stays the seller (client, 9 Dec 2026). */
+addColumns('order_days', { seller_fixed: 'INTEGER NOT NULL DEFAULT 0' });
+addColumns('business_days', { seller_fixed: 'INTEGER NOT NULL DEFAULT 0' });
+/* Client, 9 Dec 2026: Studio Nest takes a 15% commission, so bakeries are paid 85% (the old default was 60%).
+   One-time move of bakeries still on the old default; a payout set by hand to anything else is kept. */
+db.exec("CREATE TABLE IF NOT EXISTS migrations (id TEXT PRIMARY KEY, at TEXT NOT NULL DEFAULT (datetime('now')))");
+if (!db.prepare('SELECT 1 FROM migrations WHERE id = ?').get('payout-85')) {
+  db.prepare('UPDATE bakeries SET payout_pct = 85 WHERE payout_pct = 60').run();
+  db.prepare('INSERT INTO migrations (id) VALUES (?)').run('payout-85');
+}

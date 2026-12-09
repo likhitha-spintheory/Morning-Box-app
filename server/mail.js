@@ -54,7 +54,8 @@ function sendQuietly(to, subject, lines, linkPath) {
 export function sendOrderEmail(order) {
   sendQuietly(order.email, `Your Morning Box order ${order.id} is confirmed`, [
     `Thank you! Order ${order.id} is confirmed and paid (AED ${aed(order.total)}).`,
-    'You can change or cancel each morning in the app until 9:00 PM the evening before.'
+    'You can change or cancel each morning in the app until 9:00 PM the evening before.',
+    'Your partner bakery’s invoice for each morning is emailed to you once the bakery is confirmed, by 9:00 PM the evening before delivery.'
   ], `/orders`);
 }
 
@@ -66,7 +67,8 @@ export function sendBusinessOrderEmail(order) {
   const family = (order.orderType || inv.orderType) === 'family';
   sendQuietly(order.email, `${family ? 'Group breakfast' : 'Business Breakfast'} order ${order.id} is confirmed`, [
     `Thank you! ${family ? 'Group breakfast' : 'Business Breakfast'} order ${order.id}${!family && order.company ? ` for ${order.company}` : ''} is confirmed and paid (AED ${aed(order.total)}).`,
-    `Your ${inv.wanted ? 'invoice' : 'receipt'} is available on the order in the app. You can change headcount, boxes or cancel each day until 9:00 PM the evening before.`
+    `Your ${inv.wanted ? 'invoice' : 'receipt'} is available on the order in the app. You can change headcount, boxes or cancel each day until 9:00 PM the evening before.`,
+    'The partner bakery’s invoice for each day is emailed to you once the bakery is confirmed, by 9:00 PM the evening before delivery.'
   ], `/business/orders/${order.id}`);
 }
 

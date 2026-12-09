@@ -18,6 +18,7 @@ if (!DEV && !(process.env.RESEND_API_KEY && process.env.EMAIL_FROM) && !(process
 const { createApp } = await import('./app.js');
 const { queueDrinkReminders } = await import('./notify.js');
 const { allocateAtCutoff, flagAtRisk } = await import('./ops.js');
+const { issueSellerInvoices, emailSellerInvoices } = await import('./sellerInvoice.js');
 const { reconcilePastMornings } = await import('./reconcile.js');
 const { processRefunds, expireCheckouts } = await import('./payments.js');
 const port = Number(process.env.PORT || 8787);
@@ -31,6 +32,9 @@ server.headersTimeout = 20_000;
 const tick = () => {
   try { queueDrinkReminders(); } catch (e) { console.error('[reminders]', e); }
   try { const r = allocateAtCutoff(); if (r) console.log(`[allocation] ${r.date}: ${r.allocations.length} deliveries`); } catch (e) { console.error('[allocation]', e); }
+  /* The bakery's invoice to the customer, once the day's bakery is final (9:00 PM cutoff), then emailed. */
+  try { const n = issueSellerInvoices(); if (n) console.log(`[invoices] issued ${n}`); } catch (e) { console.error('[invoices]', e); }
+  emailSellerInvoices().catch(e => console.error('[invoices] email', e));
   try { flagAtRisk(); } catch (e) { console.error('[at-risk]', e); }
   /* MB-OPS-001 §9: mornings that are over are reconciled automatically; only mismatches reach the exception queue. */
   try { reconcilePastMornings(); } catch (e) { console.error('[reconcile]', e); }

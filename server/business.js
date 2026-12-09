@@ -7,12 +7,13 @@ import { newOrderId } from './personal.js';
 import { startCheckout, registerCheckoutHandler, recordPayment, queueRefund, demoRef } from './payments.js';
 import { sendBusinessOrderEmail } from './mail.js';
 import { invoiceParties } from './invoice.js';
+import { invoicesOf, sellersView, issueAndEmailOrder, syncOrderInvoices } from './sellerInvoice.js';
 import { geoCheck } from './geo.js';
 import { SUPPLIER, VAT_RATE } from './company.js';
 import { DELIVERY_WINDOWS, areaFor } from '../src/domain/standards.js';
 import { recipeById, describe } from '../src/domain/recipes.js';
 
-import { assertAllocatable, businessUnits, reallocateProvisional, isFinal } from './allocation.js';
+import { assertAllocatable, businessUnits, reallocateProvisional, isFinal, pickSellers } from './allocation.js';
 import { dubaiTodayIso, PRICING } from '../src/domain/standards.js';
 import { discountOrder, recordPromo, repriceDay, cancelDayDiscounts } from './discounts.js';
 import { dayDiscountText, withDelivery, aed } from '../src/domain/discounts.js';
@@ -60,6 +61,7 @@ function bakeriesOf(allocation) {
 function serialize(o) {
   const days = db.prepare('SELECT * FROM business_days WHERE order_id = ? ORDER BY date').all(o.id);
   const contact = parse(days[0]?.delivery) || {};
+  const sellerInv = invoicesOf('business', o.id);
   return {
     id: o.id, createdAt: o.created_at, company: parse(o.invoice)?.orderType === 'family' ? '' : o.company, email: o.email,
     orderType: parse(o.invoice)?.orderType || (o.company ? 'business' : null),
@@ -67,7 +69,7 @@ function serialize(o) {
     total: Math.round(days.filter(d => !d.cancelled).reduce((t, d) => t + d.total, 0) * 100) / 100, paid: o.total, promoCode: o.promo_code || null,
     days: days.map(d => ({
       date: d.date, people: d.people, lines: parse(d.lines), specials: parse(d.specials), window: d.window,
-      delivery: parse(d.delivery), cancelled: !!d.cancelled, total: d.total, gross: d.gross, discount: d.discount, deliveryFee: d.delivery_fee || 0,
+      delivery: parse(d.delivery), cancelled: !!d.cancelled, total: d.total, gross: d.gross, discount: d.discount, deliveryFee: d.delivery_fee || 0, invoices: sellerInv[d.date] || [],
       discountBasis: parse(d.discount_basis),
       discountLines: parse(d.discount_lines) || (d.discount ? [{ kind: 'volume', label: 'Volume discount', amount: d.discount }] : []),
       refund: d.cancelled ? (d.refund || d.total) : (d.refund || 0),
@@ -149,7 +151,8 @@ function prepareBusinessOrder(userId, body) {
   }
   const capacity = () => {
     built.forEach(b => assertCapacity(b.date, b.window, b.people));
-    built.forEach(b => assertAllocatable(b.date, [{ kind: 'business', window: b.window, area: b.delivery.area, boxes: b.people, units: businessUnits(b.lines, b.specials) }]));
+    /* The seller(s) of each day, chosen before payment by delivery area (client, 9 Dec 2026). */
+    return pickSellers(built.map(b => ({ kind: 'business', date: b.date, window: b.window, area: b.delivery.area, boxes: b.people, units: businessUnits(b.lines, b.specials) })));
   };
   return { acct, built, invoice, total, capacity, priced };
 }
@@ -164,13 +167,13 @@ function createBusinessOrder(userId, body, payment, key = null) {
   if (Math.abs(total - payment.amount) > 0.001) throw new ApiError(409, 'price_changed', 'The price changed while you were paying. Your payment is being refunded. Please order again.');
   const id = newOrderId('MB-B', 'business_orders');
   const order = tx(() => {
-    capacity();
+    const sellers = capacity();
     db.prepare('INSERT INTO business_orders (id, user_id, company, email, invoice, payment_ref, total, idempotency_key, payment_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(id, userId, orderCompany(invoice, built, acct), acct.email, json(invoice), payment.ref || demoRef(), total, key, payment.provider === 'stripe' ? 'captured' : 'captured_demo');
     recordPayment('business', id, payment);
-    const ins = db.prepare(`INSERT INTO business_days (order_id, date, window, people, lines, specials, delivery, gross, discount, total, discount_basis, discount_lines, delivery_fee)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-    built.forEach(b => ins.run(id, b.date, b.window, b.people, json(b.lines), json(b.specials), json(b.delivery), b.gross, b.discount, b.total, json(b.basis), json(b.discountLines), b.fee));
+    const ins = db.prepare(`INSERT INTO business_days (order_id, date, window, people, lines, specials, delivery, gross, discount, total, discount_basis, discount_lines, delivery_fee, allocation, seller_fixed)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`);
+    built.forEach((b, i) => ins.run(id, b.date, b.window, b.people, json(b.lines), json(b.specials), json(b.delivery), b.gross, b.discount, b.total, json(b.basis), json(b.discountLines), b.fee, json(sellers[i])));
     if (priced.promo?.applied) db.prepare('UPDATE business_orders SET promo_code = ? WHERE id = ?').run(priced.promo.code, id);
     recordPromo(priced, { userId, kind: 'business', orderId: id });
     return db.prepare('SELECT * FROM business_orders WHERE id = ?').get(id);
@@ -178,9 +181,17 @@ function createBusinessOrder(userId, body, payment, key = null) {
   reallocateProvisional(built.map(b => b.date));
   notify(userId, id, 'confirmed', `Business order ${id} is confirmed: ${built.length} day${built.length > 1 ? 's' : ''}, AED ${aed(total)}.`);
   sendBusinessOrderEmail(order);
+  issueAndEmailOrder('business', id);
   return id;
 }
 registerCheckoutHandler('business_order', (userId, p, payment) => createBusinessOrder(userId, p.body, payment, p.key));
+
+/** Who sells this order ("Sold by" before payment): same checks as placing it, nothing saved. */
+businessRouter.post('/orders/sellers', (req, res) => {
+  const { built, capacity } = prepareBusinessOrder(req.userId, req.body);
+  const sellers = capacity();
+  res.json({ days: sellersView(built.map((b, i) => ({ date: b.date, parts: sellers[i] }))) });
+});
 
 /** MVP business orders are prepaid (MB-B2B-001 §8). Capacity is validated before payment (MB-DLV-001 §8)
     and again when the paid order is saved. 201 with the order (demo mode), or 202 { checkout } to pay first. */
@@ -227,9 +238,15 @@ function editBusinessDay(userId, orderId, date, body, payment = null) {
   tx(() => {
     if (window !== d.window || b.people > d.people) assertCapacity(d.date, window, b.people, { excludeBusinessDay: d.id });
     /* Any change of boxes or Special Breakfasts must still be allocatable (DLV §8). */
-    assertAllocatable(d.date, [{ kind: 'business', window, area: delivery.area, boxes: b.people, units: businessUnits(b.lines, b.specials) }], { exclude: [`business:${d.id}`] });
+    assertAllocatable(d.date, [{ kind: 'business', window, area: delivery.area, boxes: b.people, units: businessUnits(b.lines, b.specials) }], { exclude: [`business:${d.id}`], seller: d.seller_fixed ? (parse(d.allocation) || [])[0]?.bakeryId ?? null : null });
     db.prepare('UPDATE business_days SET window = ?, delivery = ?, people = ?, lines = ?, specials = ?, gross = ?, discount = ?, total = ?, discount_lines = ?, delivery_fee = ? WHERE id = ?')
       .run(window, json(delivery), b.people, json(b.lines), json(b.specials), b.gross, b.discount, b.total, json(b.discountLines), b.fee, d.id);
+    /* Same seller, new quantities: the bakery's share is the whole changed day. */
+    if (d.seller_fixed) {
+      const seller = (parse(d.allocation) || [])[0]?.bakeryId;
+      const units = businessUnits(b.lines, b.specials);
+      if (seller) db.prepare('UPDATE business_days SET allocation = ? WHERE id = ?').run(json([{ bakeryId: seller, boxes: b.people, items: units.map(u => ({ entry: u.entry, qty: u.qty })) }]), d.id);
+    }
     /* Business Breakfast is prepaid: an edit that changes the total is settled — paid before this point, or refunded. */
     if (diff !== 0) db.prepare('INSERT INTO business_payment_adjustments (business_day_id, amount) VALUES (?, ?)').run(d.id, diff);
     if (diff > 0) recordPayment('business', o.id, payment);
@@ -240,6 +257,8 @@ function editBusinessDay(userId, orderId, date, body, payment = null) {
     notify(userId, `${o.id}:${d.date}`, diff > 0 ? 'changed' : 'refund',
       `Business breakfast on ${rules.prettyDate(d.date)} updated. AED ${aed(Math.abs(diff))} ${diff > 0 ? 'was charged' : 'will be refunded to your original payment method'}.`);
   }
+  /* The bakery's invoice follows the change: credit note for the old one, a new invoice for the changed day. */
+  syncOrderInvoices('business', o.id);
   return { order: o };
 }
 registerCheckoutHandler('business_change', (userId, p, payment) => { editBusinessDay(userId, p.orderId, p.date, p.body, payment); return p.orderId; });
@@ -302,6 +321,7 @@ function cancelDay(userId, o, d) {
 businessRouter.post('/orders/:id/days/:date/cancel', (req, res) => {
   const o = own(req.userId, req.params.id);
   cancelDay(req.userId, o, ownDay(o, req.params.date));
+  syncOrderInvoices('business', o.id);
   res.json(serialize(o));
 });
 
@@ -324,6 +344,7 @@ businessRouter.post('/orders/:id/cancel', (req, res) => {
     }
   }));
   if (cancelled.length) reallocateProvisional(cancelled);
+  if (cancelled.length) syncOrderInvoices('business', o.id);
   res.json({ cancelled, notCancelled, refund, order: serialize(o) });
 });
 

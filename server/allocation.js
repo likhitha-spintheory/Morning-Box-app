@@ -5,13 +5,13 @@
      accepted when the whole morning, including it, can still be allocated.
    - Provisional allocation runs as orders come in; Final Allocation runs at the
      9:00 PM cutoff. Orders a bakery has started are never moved.
-   - Business: Single Bakery First; when no single bakery can take the order,
-     it is split by line — Special Breakfasts go to bakeries able to make them.
+   - One bakery per order (client, 9 Dec 2026): every order, large group orders included, is made and delivered
+     in full by one nearby bakery; an order is never split between bakeries.
    ============================================================ */
 import { db, json, parse, tx } from './db.js';
-import { bakeriesFor, distanceTo, bakeryCovers, bakeryMakes, danishFlavours, needsFor, needsGlutenFreeHandling, raiseException, bad, prettyDate } from './rules.js';
+import { bakeriesFor, distanceTo, bakeryCovers, bakeryMakes, danishFlavours, needsFor, needsGlutenFreeHandling, raiseException, bad, prettyDate, areaDistances, closedReason } from './rules.js';
 import { recipeById } from '../src/domain/recipes.js';
-import { cutoffFor } from '../src/domain/standards.js';
+import { cutoffFor, orderableDates, isoDate } from '../src/domain/standards.js';
 import { notify, alreadyNotified } from './notify.js';
 
 const LOCKED = ['In Preparation', 'Ready', 'Handed Over', 'Delayed', 'Unable to Fulfil'];
@@ -29,19 +29,27 @@ export function businessUnits(lines, specials) {
       items: s.components || recipeById[s.recipeId]?.components || [], flavours: [] }))
   ];
 }
+/* Delivery area (client, 9 Dec 2026): a bakery serves an area when it has a distance recorded for it in Admin
+   (or the area is its own, or it is DIFC, the base distance). While no bakery has one for an area, every bakery may serve it. */
+const coversArea = (b, area) => !area || area === 'DIFC' || b.area === area || Number.isFinite(areaDistances(b)[area]);
+export function servingBakeries(bakeries, area) {
+  const own = bakeries.filter(b => coversArea(b, area));
+  const anyRecorded = bakeries.some(b => b.area === area || Number.isFinite(areaDistances(b)[area]));
+  return (anyRecorded || area === 'DIFC' || !area ? own : bakeries).slice().sort((a, b) => distanceTo(a, area) - distanceTo(b, area));
+}
 const canMake = (b, u) => bakeryCovers(b, u.needs) && (!u.glutenFree || b.gluten_free_certified) && bakeryMakes(b, u.items) && u.flavours.every(f => danishFlavours(b).includes(f));
 
 function dayDemand(date) {
   const personal = db.prepare(`SELECT d.*, o.payment_status FROM order_days d JOIN orders o ON o.id = d.order_id WHERE d.date = ? AND d.cancelled = 0`).all(date).map(d => ({
     kind: 'personal', id: d.id, ref: `personal:${d.id}`, window: d.window, area: parse(d.address)?.area, boxes: 1, units: personalUnits(parse(d.cfg), parse(d.trace).inputs),
-    current: d.bakery_id ? [{ bakeryId: d.bakery_id, boxes: 1, items: [{ entry: 0, qty: 1 }] }] : null,
+    current: d.bakery_id ? [{ bakeryId: d.bakery_id, boxes: 1, items: [{ entry: 0, qty: 1 }] }] : null, fixed: !!d.seller_fixed,
     locked: LOCKED.includes(d.bakery_state) || d.stage >= 1, hold: !!d.safety_hold, paid: !/failed|refunded/.test(d.payment_status || '')
   }));
   const business = db.prepare(`SELECT d.*, o.payment_status FROM business_days d JOIN business_orders o ON o.id = d.order_id WHERE d.date = ? AND d.cancelled = 0`).all(date).map(d => {
     const alloc = parse(d.allocation);
     return {
       kind: 'business', id: d.id, ref: `business:${d.id}`, window: d.window, area: parse(d.delivery)?.area, boxes: d.people, units: businessUnits(parse(d.lines), parse(d.specials)),
-      current: Array.isArray(alloc) && alloc.length ? alloc : null,
+      current: Array.isArray(alloc) && alloc.length ? alloc : null, fixed: !!d.seller_fixed,
       locked: LOCKED.includes(d.bakery_state) || d.stage >= 1, hold: false, paid: !/failed|refunded/.test(d.payment_status || '')
     };
   });
@@ -55,37 +63,17 @@ function use(left, win, id, window, boxes) {
   if (win[id]?.[window] != null) win[id][window] -= boxes;
 }
 
-/** Allocate one delivery to one bakery, or split a business order by line. Mutates `left` and `win`. */
+/** Allocate one delivery, in full, to the nearest bakery able to take it. Mutates `left` and `win`. */
 function place(row, allBakeries, left, win = {}) {
   /* Nearest to this delivery's area first (MB-PRD-001 §10, MB-DLV-001 §7). */
-  const bakeries = [...allBakeries].sort((a, b) => distanceTo(a, row.area) - distanceTo(b, row.area));
+  const bakeries = servingBakeries(allBakeries, row.area);
   const single = bakeries.find(b => room(left, win, b.id, row.window) >= row.boxes && row.units.every(u => canMake(b, u)));
   if (single) {
     use(left, win, single.id, row.window, row.boxes);
     return [{ bakeryId: single.id, boxes: row.boxes, items: row.units.map(u => ({ entry: u.entry, qty: u.qty })) }];
   }
-  if (row.kind !== 'business') return null;
-  const parts = {};
-  const trial = { ...left };
-  const trialWin = Object.fromEntries(Object.entries(win).map(([id, w]) => [id, { ...w }]));
-  /* Most constrained first: Special Breakfasts, then general lines. */
-  const units = [...row.units].sort((a, b) => b.special - a.special || bakeries.filter(x => canMake(x, a)).length - bakeries.filter(x => canMake(x, b)).length);
-  for (const u of units) {
-    let need = u.qty;
-    for (const b of bakeries) {
-      if (need <= 0) break;
-      const free = room(trial, trialWin, b.id, row.window);
-      if (!canMake(b, u) || free <= 0) continue;
-      const take = Math.min(free, need);
-      const p = (parts[b.id] ||= { bakeryId: b.id, boxes: 0, items: [] });
-      p.boxes += take; p.items.push({ entry: u.entry, qty: take });
-      use(trial, trialWin, b.id, row.window, take); need -= take;
-    }
-    if (need > 0) return null;
-  }
-  Object.assign(left, trial);
-  Object.assign(win, trialWin);
-  return Object.values(parts);
+  /* Never split between bakeries (client, 9 Dec 2026): no single bakery, no allocation; Operations is alerted. */
+  return null;
 }
 
 /**
@@ -103,13 +91,14 @@ export function planAllocation(date, { extra = [], keep = false, exclude = [] } 
   const result = new Map();
   /* Started orders stay where they are and use up that bakery's capacity. */
   for (const r of rows) {
-    if (r.locked || (keep && valid(r))) {
+    /* The seller shown at checkout stays the seller (it issued the invoice) while it can still make the order. */
+    if (r.locked || ((keep || r.fixed) && valid(r))) {
       (r.current || []).forEach(p => { if (p.bakeryId in left) use(left, win, p.bakeryId, r.window, p.boxes); });
       result.set(r.ref, { row: r, parts: r.current, kept: true });
     }
   }
   const open = rows.filter(r => !result.has(r.ref));
-  const options = r => bakeries.filter(b => r.units.every(u => canMake(b, u))).length;
+  const options = r => servingBakeries(bakeries, r.area).filter(b => r.units.every(u => canMake(b, u))).length;
   /* Orders already accepted keep their reservation; a new order only fits in what is left. Then most constrained first. */
   const isNew = r => (r.ref.startsWith('new:') ? 1 : 0);
   open.sort((a, b) => isNew(a) - isNew(b) || options(a) - options(b) || b.boxes - a.boxes || a.ref.localeCompare(b.ref));
@@ -130,12 +119,69 @@ export function productionRoom(date, windows) {
 
 /** Capacity reservation at order / edit time (DLV §8): throws when the morning could no longer be allocated.
     Each extra may carry its `window`, so bakery window capacity is respected too (without it only daily capacity is checked). */
-export function assertAllocatable(date, extra, { exclude = [] } = {}) {
+export function assertAllocatable(date, extra, { exclude = [], seller = null } = {}) {
+  /* A change to a paid order stays with its seller: the whole order is made by one bakery (client, 9 Dec 2026). */
+  if (seller) {
+    const r = { ...extra[0], ref: 'new:0', locked: false, hold: false, paid: true, fixed: true,
+      current: [{ bakeryId: seller, boxes: extra[0].boxes, items: extra[0].units.map(u => ({ entry: u.entry, qty: u.qty })) }] };
+    const failures = plan => plan.result.filter(x => !x.parts && !x.skipped).length;
+    const plan = planAllocation(date, { extra: [r], exclude });
+    const b = plan.bakeries.find(x => x.id === seller);
+    const ok = b && servingBakeries(plan.bakeries, r.area).some(x => x.id === seller) && r.units.every(u => canMake(b, u))
+      && room(plan.left, plan.win, seller, r.window) >= 0 && failures(plan) <= failures(planAllocation(date, { exclude }));
+    if (!ok) throw bad('seller_cannot', `Your bakery can't prepare this change for ${prettyDate(date)}. Each order is made in full by one bakery, so please keep the current order for that morning or try a smaller change.`, { date });
+    return;
+  }
   const rows = extra.map((e, i) => ({ ...e, ref: `new:${i}`, current: null, locked: false, hold: false, paid: true }));
   /* An edit plans the new version of the delivery in place of its current one. */
   const plan = planAllocation(date, { extra: rows, exclude });
   const failed = plan.result.filter(r => rows.some(x => x.ref === r.row.ref) && !r.parts);
   if (failed.length) throw bad('capacity_full', `Our partner bakeries are fully booked for ${prettyDate(date)}. Please choose another morning.`, { date });
+}
+
+/**
+ * The seller of a new order, chosen before payment (client, 9 Dec 2026). The order is offered to the closest bakery
+ * serving the delivery address, then the next closest: the first that can take the WHOLE order (every morning, every
+ * box, capacity, windows, allergy and dietary needs, availability) is the seller. A bakery's capacity and availability
+ * in Admin are its standing answer. Orders already accepted keep their place. The order is never split.
+ * If no bakery can take it all, nothing is charged: the morning(s) stopping the closest best bakery are named as
+ * unavailable, with available dates instead (capacity_full, details { date, dates, alternatives }).
+ * rows: [{ kind, date, window, area, boxes, units }] -> the parts of each row (same order).
+ */
+export function pickSellers(rows) {
+  const asParts = (r, id) => [{ bakeryId: id, boxes: r.boxes, items: r.units.map(u => ({ entry: u.entry, qty: u.qty })) }];
+  const failures = plan => plan.result.filter(x => !x.parts && !x.skipped).length;
+  const baseline = new Map();
+  const base = date => { if (!baseline.has(date)) baseline.set(date, failures(planAllocation(date))); return baseline.get(date); };
+  const fits = (r, id) => {
+    if (closedReason(r.date)) return false;
+    const extra = { ...r, ref: 'new:0', current: asParts(r, id), fixed: true, locked: false, hold: false, paid: true };
+    const plan = planAllocation(r.date, { extra: [extra] });
+    const b = plan.bakeries.find(x => x.id === id);
+    if (!b || !servingBakeries(plan.bakeries, r.area).some(x => x.id === id) || !r.units.every(u => canMake(b, u))) return false;
+    if (room(plan.left, plan.win, id, r.window) < 0) return false;
+    return failures(plan) <= base(r.date);
+  };
+  const area = rows[0].area;
+  const candidates = [...new Map(rows.flatMap(r => servingBakeries(bakeriesFor(r.date), r.area)).map(b => [b.id, b])).values()]
+    .sort((a, b) => distanceTo(a, area) - distanceTo(b, area));
+  const one = candidates.find(b => rows.every(r => fits(r, b.id)));
+  if (one) return rows.map(r => asParts(r, one.id));
+
+  /* Unavailable: the closest bakery able to take most of the order; the mornings it can't take, and other dates it can. */
+  const best = candidates.map(b => ({ b, ok: rows.filter(r => fits(r, b.id)) })).sort((x, y) => y.ok.length - x.ok.length)[0];
+  const blocked = best?.ok.length ? rows.filter(r => !best.ok.includes(r)) : rows;
+  const taken = new Set(rows.map(r => r.date));
+  /* Other dates: with the bakery already able to take the rest of the order, else any bakery serving the address that day. */
+  const tryOn = (r, d) => (best?.ok.length ? [best.b] : servingBakeries(bakeriesFor(d), r.area));
+  const alternatives = orderableDates(new Date(), 14).map(isoDate)
+    .filter(d => !taken.has(d) && blocked.every(r => tryOn(r, d).some(b => fits({ ...r, date: d }, b.id))))
+    .slice(0, 3);
+  const names = blocked.map(r => prettyDate(r.date));
+  const what = names.length === 1 ? `${names[0]} is` : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} are`;
+  const instead = alternatives.length ? ` Available instead: ${alternatives.map(prettyDate).join(', ')}.` : '';
+  throw bad('capacity_full', `${what} unavailable: no partner bakery near this address can prepare the full order${rows.length > 1 && best?.ok.length ? ' together with your other mornings' : ''}.${instead} Please choose another date.`,
+    { date: blocked[0].date, dates: blocked.map(r => r.date), alternatives });
 }
 
 /** Re-run the provisional allocation after an order changes (before the cutoff only). */

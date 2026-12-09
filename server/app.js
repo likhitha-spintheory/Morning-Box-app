@@ -6,6 +6,7 @@ import { ApiError } from './rules.js';
 import { db } from './db.js';
 import { authRouter } from './auth.js';
 import { personalRouter } from './personal.js';
+import { sellerInvoiceRouter } from './sellerInvoice.js';
 import { businessRouter } from './business.js';
 import { opsRouter, demoRouter } from './ops.js';
 import { bakeryRouter } from './fulfilment.js';
@@ -47,6 +48,7 @@ export function createApp() {
   });
   app.use('/api/auth', authRouter);
   app.use('/api/payments', paymentsRouter);
+  app.use('/api', sellerInvoiceRouter);
   app.use('/api', personalRouter);
   app.use('/api/business', businessRouter);
   app.use('/api/ops', opsRouter);

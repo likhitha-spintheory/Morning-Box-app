@@ -521,6 +521,7 @@ export function OrderDay() {
         )}
         <div className="row" style={{ justifyContent: 'center', gap: 22, flexWrap: 'wrap' }}>
           <button type="button" className="btn-text" onClick={() => download(`/orders/${id}/receipt`, `Morning-Box-receipt-${id}.html`).catch(() => {})}><Icon name="download" size={16} /> Receipt</button>
+          {(day.invoices || []).map(no => <button key={no} type="button" className="btn-text" onClick={() => download(`/invoices/${no}`, `Morning-Box-invoice-${no}.html`).catch(() => {})}><Icon name="download" size={16} /> {no.includes('-CN-') ? 'Credit note' : 'Bakery invoice'}</button>)}
           {!day.cancelled && st < 3 && <button type="button" className="btn-text" onClick={() => download(`/orders/${id}/calendar`, `Morning-Box-${id}.ics`, 'text/calendar').catch(() => {})}><Icon name="cal" size={16} /> Add to calendar</button>}
           {!day.cancelled && <button type="button" className="btn-text" onClick={() => shareText(`My Morning Box for ${dayComma(date)}: ${boxName(day.cfg)}, ${windowLabel(day.window)} at ${shortBuilding}. Order ${id}.`).catch(() => {})}><Icon name="share" size={16} /> Share</button>}
           <Link to={`/help?order=${id}`} className="btn-text"><Icon name="help" size={16} /> Get help</Link>

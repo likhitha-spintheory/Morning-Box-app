@@ -15,7 +15,8 @@ export { setStage };
 import { notify } from './notify.js';
 import { dayRows, personalRow, businessRow, rowBakeries, health, readyBy, openSafetyCheck } from './days.js';
 import { bakeryByCode, addCondition } from './admin.js';
-import { personalUnits, businessUnits } from './allocation.js';
+import { personalUnits, businessUnits, servingBakeries } from './allocation.js';
+import { creditRefund } from './sellerInvoice.js';
 import { componentName, sizeLabel, windowLabel } from '../src/domain/app.js';
 import { packingNote, COMPONENTS } from '../src/domain/library.js';
 import { aed } from '../src/domain/discounts.js';
@@ -205,8 +206,9 @@ export function setBakeryState(kind, id, state, { delayMinutes, reason, note, qc
     for (const t of targets) { partnerEvent(t, row, 'Unable to Fulfil', reason); savePart(kind, loadDay(kind, id).raw, row, t, { state: 'Unable to Fulfil' }); }
     update(kind, raw.id, { issue_reason: reason });
     const exId = raiseException({ ref: `${kind}:${raw.id}`, kind: reason, category: reason === 'Dietary/Allergy Issue' ? 'Safety' : 'Bakery', note: `${bakeryName} cannot fulfil: ${reason}${note ? ` (${note})` : ''}`, responsibleParty: bakeryName, owner: 'Operations', action: 'Reallocate to the next eligible bakery, otherwise full refund', dedupe: false });
-    /* A business order: only the failed bakery's part moves; what can't be placed is refunded pro-rata (MB-OPS-001 §4, MB-DLV-001 §11). */
-    if (kind === 'business') {
+    /* An older business order already split between bakeries: only the failed bakery's part moves; what can't be placed
+       is refunded pro-rata (MB-OPS-001 §4, MB-DLV-001 §11). New orders are never split: they move whole, below. */
+    if (kind === 'business' && (row.allocation || []).length > 1) {
       const moved = reallocateParts(raw.id, targets);
       if (moved.placed.length && !moved.unplaced) {
         db.prepare('UPDATE exceptions SET resolution = ?, resolved = 1, resolved_at = datetime(\'now\') WHERE id = ?').run(`Reallocated automatically to ${moved.placed.map(b => b.name).join(', ')}`, exId);
@@ -223,7 +225,8 @@ export function setBakeryState(kind, id, state, { delayMinutes, reason, note, qc
       }
       return;
     }
-    /* MB-OPS-001 §4 / MB-DLV-001 §11: try the next eligible bakery; if none can, the breakfast is refunded in full and the customer told. */
+    /* MB-OPS-001 §4 / MB-DLV-001 §11, client 9 Dec 2026: the whole order goes to the next closest eligible bakery serving the
+       address that can take all of it; if none can, it is refunded in full and the customer told. */
     try {
       const next = reallocate(kind, raw.id, { exclude: targets });
       db.prepare('UPDATE exceptions SET resolution = ?, resolved = 1, resolved_at = datetime(\'now\') WHERE id = ?').run(`Reallocated automatically to ${next.name}`, exId);
@@ -245,7 +248,8 @@ export function reallocate(kind, id, { exclude = [] } = {}) {
   const others = rows.filter(r => !(r.kind === kind && r.id === row.id));
   const used = (b, list = others) => list.reduce((t, r) => t + rowParts(r).filter(p => p.bakeryId === b).reduce((x, p) => x + p.boxes, 0), 0);
   /* Daily capacity and, when the bakery has one, its capacity for this delivery window (MB-B2B-001 §9). */
-  const next = bakeriesFor(row.date).find(b => !current.includes(b.id) && units.every(u => bakeryCovers(b, u.needs) && (!u.glutenFree || b.gluten_free_certified) && bakeryMakes(b, u.items)
+  const area = kind === 'personal' ? parse(raw.address)?.area : parse(raw.delivery)?.area;
+  const next = servingBakeries(bakeriesFor(row.date), area).find(b => !current.includes(b.id) && units.every(u => bakeryCovers(b, u.needs) && (!u.glutenFree || b.gluten_free_certified) && bakeryMakes(b, u.items)
     && u.flavours.every(f => danishFlavours(b).includes(f))) && b.capacity - used(b.id) >= row.boxes
     && windowRoom(b, row.window, used(b.id, others.filter(r => r.window === row.window))) >= row.boxes);
   if (!next) throw bad('no_bakery', 'No other eligible bakery has capacity. Contact the customer and refund.');
@@ -460,6 +464,8 @@ export function applyRemedy(kind, id, { type, amount, reason }) {
     }
     if (type === 'Credit') db.prepare('INSERT INTO customer_credits (user_id, amount, reason, ref) VALUES (?, ?, ?, ?)').run(raw.user_id, value, why, ref(r));
   });
+  /* The bakery issues a credit note for the refunded amount against its invoice. */
+  if (type === 'Full Refund' || type === 'Partial Refund') creditRefund(kind, raw.id, value, why);
   if (type === 'Full Refund' || type === 'Partial Refund') { event(r, 'refund', `${type}: AED ${aed(value)} (${why})`); tell(r, 'refund', `${type} of AED ${aed(value)} for ${prettyDate(raw.date)}: ${why}. ${paidBackText(back)}.`); }
   if (type === 'Credit') { event(r, 'credit', `Credit AED ${aed(value)} (${why})`); tell(r, 'refund', `AED ${aed(value)} Morning Box credit added: ${why}. It’s used automatically on your next order.`); }
   return { type, amount: value };
