@@ -22,8 +22,8 @@ export default function Splash() {
       <svg viewBox="0 0 280 60" width="280" aria-hidden="true" style={{ marginBottom: 12 }}>
         <path d="M10 56 Q140 -4 270 56" fill="none" stroke="#E6D3AE" strokeWidth="2.5" strokeDasharray="2 8" strokeLinecap="round" />
       </svg>
-      <Logo width={300} to="/" />
-      <span className="eyebrow grey" style={{ marginTop: 34, letterSpacing: '.3em', fontSize: 13 }}>Now serving {areasText()}</span>
+      <Logo width={Math.min(300, (typeof window !== 'undefined' ? window.innerWidth : 360) - 48)} to="/" />
+      <span className="eyebrow grey" style={{ marginTop: 34, letterSpacing: '.3em', fontSize: 13, lineHeight: 1.8, textAlign: 'center', padding: '0 24px', maxWidth: 420 }}>Now serving {areasText()}</span>
       <span className="help" style={{ position: 'absolute', bottom: 'calc(48px + var(--mb-inset-bottom))', fontSize: 17 }}>Good mornings, made for you.</span>
     </div>
   );

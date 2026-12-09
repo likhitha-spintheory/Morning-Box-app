@@ -327,7 +327,7 @@ export function Orders() {
 /* Illustration of the trip from the bakery to you. Progress follows the
    order's status (prepared → out for delivery → delivered); it is not a
    GPS position. */
-function RouteCard({ stage, label }) {
+function RouteCard({ stage, label, area }) {
   const p = stage <= 0 ? 0 : stage === 1 ? 0.12 : stage === 2 ? 0.7 : 1;
   const path = 'M70 380 C 140 300, 200 290, 300 288 S 430 288, 470 250 S 540 150, 580 120';
   return (
@@ -347,7 +347,7 @@ function RouteCard({ stage, label }) {
         <circle cx="580" cy="120" r="18" fill="#3B2D22" /><circle cx="580" cy="120" r="7" fill="#fff" />
         <g transform="translate(470 152)"><rect x="-6" y="-6" width="220" height="62" rx="31" fill="#3B2D22" /><text x="104" y="35" textAnchor="middle" fill="#FBF7EF" fontFamily="Inter, sans-serif" fontSize="26" fontWeight="600">{label}</text></g>
       </svg>
-      <span className="badge-float" style={{ top: 16, left: 16 }}><Icon name="map" size={18} stroke={1.6} />{areasText()}</span>
+      <span className="badge-float" style={{ top: 16, left: 16 }}><Icon name="map" size={18} stroke={1.6} />{area || areasText()}</span>
     </div>
   );
 }
@@ -458,7 +458,7 @@ export function OrderDay() {
 
         {st >= 0 && (config.maps?.embedKey
           ? <DeliveryMap address={day.address} stage={st} label={shortBuilding.length > 16 ? shortBuilding.slice(0, 15) + '…' : shortBuilding} embedKey={config.maps.embedKey} />
-          : <RouteCard stage={st} label={shortBuilding.length > 16 ? shortBuilding.slice(0, 15) + '…' : shortBuilding} />)}
+          : <RouteCard stage={st} area={day.address?.area} label={shortBuilding.length > 16 ? shortBuilding.slice(0, 15) + '…' : shortBuilding} />)}
 
         {st >= 0 && (
           <section className="card track" style={{ padding: '6px 20px' }} aria-label="Delivery progress">

@@ -4,7 +4,7 @@
   "webDir": "dist",
   "backgroundColor": "#FBF7EF",
   "server": {
-    "url": "https://dev.morningbox.ae",
+    "url": "https://morningbox.ae",
     "cleartext": false,
     "androidScheme": "https",
     "errorPath": "offline.html",
