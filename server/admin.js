@@ -76,7 +76,7 @@ function bakeryOut(b) {
     effectiveCapacity: b.effective_capacity ?? null, windowCapacity: windowCapacity(b), glutenFreeCertified: !!b.gluten_free_certified,
     capabilities: bakeryCaps(b), status: b.status, statusNote: b.status_note || '', products: bakeryProducts(b),
     danishFlavours: danishFlavours(b), contactName: b.contact_name || '', contactPhone: b.contact_phone || '', hasAccessCode: !!b.access_hash,
-    payoutPct: b.payout_pct ?? 85, nameAr: b.name_ar || '', onboarding: onboardingOf(b), licenceNo: b.licence_no || '', legalName: b.legal_name || '', legalAddress: b.legal_address || '', trn: b.trn || '', licenceExpiry: b.licence_expiry || '', bakesOwnBread: !!b.bakes_own_bread, readyLeadMinutes: b.ready_lead_minutes ?? 30,
+    payoutPct: b.payout_pct ?? 85, nameAr: b.name_ar || '', legalNameAr: b.legal_name_ar || '', legalAddressAr: b.legal_address_ar || '', onboarding: onboardingOf(b), licenceNo: b.licence_no || '', legalName: b.legal_name || '', legalAddress: b.legal_address || '', trn: b.trn || '', licenceExpiry: b.licence_expiry || '', bakesOwnBread: !!b.bakes_own_bread, readyLeadMinutes: b.ready_lead_minutes ?? 30,
     samples: db.prepare('SELECT id, product, result, note, created_at FROM bakery_samples WHERE bakery_id = ? ORDER BY id DESC LIMIT 50').all(b.id).map(x => ({ ...x, productName: COMPONENTS[x.product]?.name || x.product })),
     openSafety: db.prepare("SELECT COUNT(*) AS n FROM exceptions WHERE resolved = 0 AND category = 'Safety' AND responsible_party = ?").get(b.name).n,
     upcomingBoxes: booked,
@@ -157,6 +157,8 @@ function validateBakery(input, existing = {}) {
     licence_no: clean(input.licenceNo ?? existing.licence_no ?? '', 40), licence_expiry: validDate(input.licenceExpiry ?? existing.licence_expiry),
     /* The seller on customers' invoices (client feedback FLW-044). */
     name_ar: clean(input.nameAr ?? existing.name_ar ?? '', 120),
+    legal_name_ar: clean(input.legalNameAr ?? existing.legal_name_ar ?? '', 160),
+    legal_address_ar: clean(input.legalAddressAr ?? existing.legal_address_ar ?? '', 240),
     legal_name: clean(input.legalName ?? existing.legal_name ?? '', 120), legal_address: clean(input.legalAddress ?? existing.legal_address ?? '', 200),
     trn: trnOf(input.trn ?? existing.trn ?? ''),
     bakes_own_bread: input.bakesOwnBread === undefined ? existing.bakes_own_bread || 0 : input.bakesOwnBread ? 1 : 0,

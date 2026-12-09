@@ -120,7 +120,7 @@ function BakeryForm({ b, catalog, busy, onSave }) {
     areaDistances: Object.fromEntries(LATER_AREAS.map(a => [a.id, b?.areaDistances?.[a.id] ?? ''])),
     glutenFreeCertified: !!b?.glutenFreeCertified, capabilities: b?.capabilities || {}, allProducts: b ? !b.products : false, products: b?.products || [],
     danishFlavours: b?.danishFlavours || [], contactName: b?.contactName || '', contactPhone: b?.contactPhone || '',
-    licenceNo: b?.licenceNo || '', legalName: b?.legalName || '', legalAddress: b?.legalAddress || '', trn: b?.trn || '', licenceExpiry: b?.licenceExpiry || '', bakesOwnBread: !!b?.bakesOwnBread, onboarding: { ...(b?.onboarding || {}) }, readyLeadMinutes: b?.readyLeadMinutes ?? 30, payoutPct: b?.payoutPct ?? 85, nameAr: b?.nameAr || ''
+    licenceNo: b?.licenceNo || '', legalName: b?.legalName || '', legalAddress: b?.legalAddress || '', trn: b?.trn || '', licenceExpiry: b?.licenceExpiry || '', bakesOwnBread: !!b?.bakesOwnBread, onboarding: { ...(b?.onboarding || {}) }, readyLeadMinutes: b?.readyLeadMinutes ?? 30, payoutPct: b?.payoutPct ?? 85, nameAr: b?.nameAr || '', legalNameAr: b?.legalNameAr || '', legalAddressAr: b?.legalAddressAr || ''
   }));
   const set = k => e => setV(x => ({ ...x, [k]: e.target.value }));
   const toggle = (k, id) => setV(x => ({ ...x, [k]: x[k].includes(id) ? x[k].filter(y => y !== id) : [...x[k], id] }));
@@ -147,6 +147,8 @@ function BakeryForm({ b, catalog, busy, onSave }) {
         <Field label="Arabic name (on invoices, optional)"><input className="input" dir="rtl" value={v.nameAr} onChange={set('nameAr')} /></Field>
         <Field label="Legal name (seller on customer invoices)"><input className="input" placeholder={v.name} value={v.legalName} onChange={set('legalName')} /></Field>
         <Field label="Registered address (on invoices)"><input className="input" value={v.legalAddress} onChange={set('legalAddress')} /></Field>
+        <Field label="Legal name in Arabic (as on the trade licence)"><input className="input" dir="rtl" value={v.legalNameAr} onChange={set('legalNameAr')} /></Field>
+        <Field label="Registered address in Arabic"><input className="input" dir="rtl" value={v.legalAddressAr} onChange={set('legalAddressAr')} /></Field>
         <Field label="VAT TRN (15 digits, if registered)"><input className="input" inputMode="numeric" value={v.trn} onChange={set('trn')} /></Field>
         <Field label="Food business licence no."><input className="input" value={v.licenceNo} onChange={set('licenceNo')} /></Field>
         <Field label="Licence expiry"><input className="input" type="date" value={v.licenceExpiry} onChange={set('licenceExpiry')} /></Field>

@@ -429,7 +429,7 @@ addColumns('customer_issues', { photo: 'TEXT' });
 addColumns('order_days', { delivery_photo: 'TEXT' });
 addColumns('business_days', { delivery_photo: 'TEXT' });
 /* Arabic trading name of a bakery, printed on its invoices to customers. */
-addColumns('bakeries', { name_ar: 'TEXT' });
+addColumns('bakeries', { name_ar: 'TEXT', legal_name_ar: 'TEXT', legal_address_ar: 'TEXT' });
 /* The bakery chosen before payment and shown as the seller at checkout; it stays the seller (client, 9 Dec 2026). */
 addColumns('order_days', { seller_fixed: 'INTEGER NOT NULL DEFAULT 0' });
 addColumns('business_days', { seller_fixed: 'INTEGER NOT NULL DEFAULT 0' });

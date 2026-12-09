@@ -160,6 +160,19 @@ export function boxName(cfg) {
     }
   }
 }
+/* Arabic name of a box, for the bakery's invoice (Arabic is the invoice's main language). Mirrors boxName. */
+const PREF_AR = { savory: 'المالح', bakery: 'المخبوزات', fresh: 'الطازج', sweet: 'الحلو' };
+export function boxNameAr(cfg) {
+  if (!cfg) return '';
+  const r = recipeById[cfg.recipeId];
+  const p = PREF_AR[r?.preference] || '';
+  switch (cfg.context || r?.context) {
+    case 'regular': return `فطور يوم العمل ${p}`.trim();
+    case 'active': return `فطور الصباح النشط ${p}`.trim();
+    case 'relaxed': return `فطور الصباح الهادئ ${p}`.trim();
+    default: return 'فطور سريع جاهز';
+  }
+}
 /** Short place name for compact lines: "Gate Village, Building 3" → "Gate Village 3". */
 export const shortPlace = b => (b || '').replace(/,?\s*(Building|Bldg\.?|Tower)\s+/i, ' ').trim();
 export const sizeLabel = s => ({ light: 'Light', regular: 'Regular', large: 'Large', standard: 'Standard' }[s] || s);

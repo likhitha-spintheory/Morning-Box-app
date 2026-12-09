@@ -15,7 +15,7 @@ import { SUPPLIER, VAT_RATE } from './company.js';
 import { isFinal } from './allocation.js';
 import { requireUser } from './auth.js';
 import { sendMail, mailConfigured } from './mail.js';
-import { boxName, sizeLabel } from '../src/domain/app.js';
+import { boxName, boxNameAr, sizeLabel } from '../src/domain/app.js';
 import { dubaiTodayIso } from '../src/domain/standards.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS seller_invoices (
@@ -43,13 +43,14 @@ const r2 = n => Math.round(n * 100) / 100;
 const money = n => `AED ${r2(n).toFixed(2)}`;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ukDate = iso => { const [y, m, d] = String(iso).slice(0, 10).split('-'); return `${d}/${m}/${y}`; };
-const SIZE_AR = { light: 'خفيف', regular: 'عادي', large: 'كبير' };
+const SIZE_AR = { light: 'خفيف', regular: 'عادي', large: 'كبير', standard: 'قياسي' };
 const PAID = "o.payment_status NOT LIKE '%failed%' AND o.payment_status NOT LIKE '%refunded%'";
 
 function seller(bakeryId) {
-  const b = db.prepare('SELECT id, name, name_ar, legal_name, legal_address, trn FROM bakeries WHERE id = ?').get(bakeryId);
+  const b = db.prepare('SELECT id, name, name_ar, legal_name, legal_name_ar, legal_address, legal_address_ar, trn FROM bakeries WHERE id = ?').get(bakeryId);
   if (!b) return null;
-  return { id: b.id, name: b.name, nameAr: b.name_ar || '', legalName: b.legal_name || b.name, address: b.legal_address || '', trn: String(b.trn || '').replace(/\D/g, '') };
+  return { id: b.id, name: b.name, nameAr: b.name_ar || '', legalName: b.legal_name || b.name, legalNameAr: b.legal_name_ar || '', address: b.legal_address || '',
+    addressAr: b.legal_address_ar || '', trn: String(b.trn || '').replace(/\D/g, '') };
 }
 
 /* Number: the bakery's own running sequence, e.g. LAVU-B3-00001; credit notes LAVU-B3-CN-00002. */
@@ -89,7 +90,7 @@ function personalInvoices(date, final, orderId) {
     const food = r2(d.price - (d.delivery_fee || 0));
     const gross = r2(d.gross ?? food);
     const size = cfg.size || 'regular';
-    const lines = [{ desc: `Personalized Breakfast Box: ${boxName(cfg)}, ${sizeLabel(size)}${cfg.addons?.length ? ', with extras' : ''}`, descAr: `علبة فطور حسب الاختيار، ${SIZE_AR[size] || ''}`.trim(), qty: 1, unit: gross, amount: gross }];
+    const lines = [{ desc: `Personalized Breakfast Box: ${boxName(cfg)}, ${sizeLabel(size)}${cfg.addons?.length ? ', with extras' : ''}`, descAr: `${boxNameAr(cfg)}، الحجم ${SIZE_AR[size] || ''}${cfg.addons?.length ? '، مع إضافات' : ''}`, qty: 1, unit: gross, amount: gross }];
     return { kind: 'personal', userId: d.user_id, email: d.email, bakeryId: s.id, orderId: d.order_id, date,
       data: snapshot({ s, orderId: d.order_id, date, billedTo: { name: d.first_name || '', email: d.email || '' }, lines, discount: r2(gross - food) }) };
   }).filter(Boolean);
@@ -114,7 +115,7 @@ function businessInvoices(date, final, orderId) {
       const last = i === parts.length - 1;
       const g = last ? r2(grossLeft) : r2(gross * p.boxes / boxes); grossLeft -= g;
       const f = last ? r2(foodLeft) : r2(food * p.boxes / boxes); foodLeft -= f;
-      const lines = [{ desc: `Breakfast boxes (${inv.orderType === 'family' ? 'group' : 'business'} order)`, descAr: 'علب فطور لطلب جماعي', qty: p.boxes, unit: r2(g / p.boxes), amount: g }];
+      const lines = [{ desc: `Breakfast boxes (${inv.orderType === 'family' ? 'group' : 'business'} order)`, descAr: inv.orderType === 'family' ? 'علب فطور (طلب جماعي)' : 'علب فطور (طلب شركات)', qty: p.boxes, unit: r2(g / p.boxes), amount: g }];
       return { kind: 'business', userId: d.user_id, email: d.email, bakeryId: s.id, orderId: d.order_id, date,
         data: snapshot({ s, orderId: d.order_id, date, billedTo, lines, discount: r2(g - f) }) };
     }).filter(Boolean);
@@ -258,53 +259,68 @@ function invoiceText(inv) {
     '', `Ordered via Morning Box. Platform operator: ${inv.platform.operator}.`].join('\n');
 }
 
-/** The printable invoice (also the email body). Black and white, English left, Arabic right. */
+/** The printable invoice (also the email body). Black and white. Arabic is the main language (right to left, larger,
+    first); English is the smaller translation under each Arabic line (client, 9 Dec 2026). */
 export function invoiceHtml(inv, { page = false } = {}) {
   const vat = inv.vatApplies;
   const credit = inv.type === 'credit';
   const pct = Math.round(inv.vatRate * 100);
-  const ar = (s, extra = '') => `<div dir="rtl" lang="ar" style="font-size:12px;color:#444;${extra}">${s}</div>`;
-  const cell = 'padding:6px 0;vertical-align:top';
-  const kv = (en, a, v) => `<tr><td style="${cell}">${esc(en)}${ar(a, 'text-align:left')}</td><td style="${cell};text-align:right;white-space:nowrap">${esc(v)}</td></tr>`;
+  const s = inv.seller;
+  const [enTitle, arTitle] = titleOf(inv);
+  /* Arabic first, English translation below it (smaller, left to right). Numbers stay left to right. */
+  const en = (t, extra = '') => `<div dir="ltr" lang="en" style="font-size:11px;color:#555;text-align:right;${extra}">${t}</div>`;
+  const ltr = t => `<span dir="ltr" style="unicode-bidi:isolate">${t}</span>`;
+  const label = (ar, e) => `<div style="font-size:13px;font-weight:bold">${ar}</div>${en(e, 'font-weight:normal;letter-spacing:.03em')}`;
+  const cell = 'padding:7px 0;vertical-align:top';
+  const kv = (ar, e, v) => `<tr><td style="${cell}"><div style="font-size:13px">${ar}</div>${en(e)}</td><td style="${cell};text-align:left;white-space:nowrap;font-size:13px">${ltr(esc(v))}</td></tr>`;
   const b = inv.billedTo || {};
-  const billed = [b.company && b.company !== b.name ? `${esc(b.name)}<br>${esc(b.company)}` : esc(b.name), b.address && esc(b.address), b.email && esc(b.email), b.trn && `TRN ${esc(b.trn)}`, b.po && `PO ${esc(b.po)}`].filter(Boolean).join('<br>');
-  const lineRows = inv.lines.map(l => `<tr><td style="padding:12px 8px;border-bottom:1px solid #ccc;vertical-align:top"><b>${esc(l.desc)}</b>${ar(esc(l.descAr), 'text-align:left')}</td>
-    <td style="padding:12px 8px;border-bottom:1px solid #ccc;text-align:center">${l.qty}</td><td style="padding:12px 8px;border-bottom:1px solid #ccc;text-align:right;white-space:nowrap">${money(l.unit)}</td>
-    <td style="padding:12px 8px;border-bottom:1px solid #ccc;text-align:right;white-space:nowrap">${money(l.amount)}</td></tr>`).join('');
-  const sum = (en, a, v, big) => `<tr><td style="padding:6px 8px${big ? ';font-size:15px;font-weight:bold;border-top:1px solid #000;padding-top:12px' : ''}">${en}${ar(a, 'text-align:left')}</td><td style="padding:6px 8px;text-align:right;white-space:nowrap${big ? ';font-size:20px;font-weight:bold;border-top:1px solid #000;padding-top:12px' : ''}">${v}</td></tr>`;
-  const body = `<div style="font-family:Arial,Helvetica,sans-serif;color:#111;max-width:720px;margin:0 auto;padding:24px;background:#fff">
-<table width="100%" style="border-collapse:collapse;border-bottom:1px solid #999"><tr><td style="padding-bottom:12px"><b style="font-size:15px">Morning Box</b>${ar('مورنينغ بوكس', 'text-align:left')}</td>
-<td style="padding-bottom:12px;text-align:right;font-size:12px;font-weight:bold">${esc(inv.no)}</td></tr></table>
-<table width="100%" style="border-collapse:collapse;margin:20px 0 16px"><tr><td><div style="font-size:30px;font-weight:bold">${titleOf(inv)[0]}</div><div style="font-size:13px;color:#444">Customer copy</div></td>
-<td dir="rtl" style="text-align:right"><div style="font-size:26px">${titleOf(inv)[1]}</div><div style="font-size:12px;color:#444">نسخة العميل</div></td></tr></table>
+  const billed = [b.company && b.company !== b.name ? `${esc(b.name)}<br>${esc(b.company)}` : esc(b.name), b.address && esc(b.address), b.email && ltr(esc(b.email)),
+    b.trn && `الرقم الضريبي ${ltr(esc(b.trn))}`, b.po && `رقم أمر الشراء ${ltr(esc(b.po))}`].filter(Boolean).join('<br>');
+  const th = (ar, e, align) => `<th style="padding:10px 8px;text-align:${align};vertical-align:top"><div style="font-size:13px">${ar}</div>${en(e, `text-align:${align};font-weight:normal`)}</th>`;
+  const td = 'padding:12px 8px;border-bottom:1px solid #ccc;vertical-align:top';
+  const lineRows = inv.lines.map(l => `<tr><td style="${td}"><div style="font-size:14px;font-weight:bold">${esc(l.descAr)}</div>${en(esc(l.desc))}</td>
+    <td style="${td};text-align:center">${l.qty}</td><td style="${td};text-align:left;white-space:nowrap">${ltr(money(l.unit))}</td>
+    <td style="${td};text-align:left;white-space:nowrap">${ltr(money(l.amount))}</td></tr>`).join('');
+  const sum = (ar, e, v, big) => `<tr><td style="padding:6px 8px${big ? ';border-top:1px solid #000;padding-top:12px' : ''}"><div style="font-size:${big ? 16 : 14}px;${big ? 'font-weight:bold' : ''}">${ar}</div>${en(e)}</td>
+    <td style="padding:6px 8px;text-align:left;white-space:nowrap;vertical-align:top${big ? ';font-size:20px;font-weight:bold;border-top:1px solid #000;padding-top:12px' : ';font-size:14px'}">${ltr(v)}</td></tr>`;
+  const totalsRows = (inv.discount > 0 ? sum('خصم', 'Discount', `− ${money(inv.discount)}`) : '')
+    + (vat
+      ? sum('المجموع قبل الضريبة', 'Subtotal excl. VAT', money(inv.excl)) + sum(`ضريبة القيمة المضافة ${ltr(`(${pct}%)`)}`, `VAT (${pct}%)`, money(inv.vat))
+        + sum(credit ? 'إجمالي المبلغ المسترد شامل الضريبة' : 'الإجمالي شامل الضريبة', credit ? 'Total credited incl. VAT' : 'Total incl. VAT', money(inv.total), true)
+      : sum(credit ? 'إجمالي المبلغ المسترد' : 'الإجمالي', credit ? 'Total credited' : 'Total', money(inv.total), true));
+  const body = `<div dir="rtl" lang="ar" style="font-family:Arial,Tahoma,Helvetica,sans-serif;color:#111;max-width:720px;margin:0 auto;padding:24px;background:#fff;text-align:right">
+<table width="100%" style="border-collapse:collapse;border-bottom:1px solid #999"><tr>
+<td style="padding-bottom:12px"><div style="font-size:16px;font-weight:bold">مورنينغ بوكس</div>${en('Morning Box')}</td>
+<td style="padding-bottom:12px;text-align:left;font-size:12px;font-weight:bold">${ltr(esc(inv.no))}</td></tr></table>
+<table width="100%" style="border-collapse:collapse;margin:20px 0 16px"><tr>
+<td style="vertical-align:bottom"><div style="font-size:32px;font-weight:bold">${arTitle}</div><div style="font-size:13px;color:#444">نسخة العميل</div></td>
+<td style="vertical-align:bottom;text-align:left"><div dir="ltr" lang="en" style="font-size:18px;color:#333">${enTitle}</div><div dir="ltr" lang="en" style="font-size:11px;color:#555">Customer copy</div></td></tr></table>
 <table width="100%" style="border-collapse:collapse;border-top:1px solid #999;border-bottom:1px solid #999"><tr>
-<td width="52%" style="padding:12px 12px 12px 0;vertical-align:top">
-<div style="font-size:12px;font-weight:bold;letter-spacing:.04em">SELLER <span dir="rtl" style="font-weight:normal;color:#444">البائع</span></div>
-<div style="font-size:18px;font-weight:bold;margin:6px 0">${esc(inv.seller.name)}${inv.seller.nameAr ? ` <span dir="rtl" lang="ar" style="font-size:14px;font-weight:normal">${esc(inv.seller.nameAr)}</span>` : ''}</div>
-<div style="font-size:13px">Legal name: ${esc(inv.seller.legalName)}${ar('الاسم القانوني', 'text-align:left')}</div>
-${inv.seller.address ? `<div style="font-size:13px;margin-top:4px">Address: ${esc(inv.seller.address)}${ar('العنوان', 'text-align:left')}</div>` : ''}
-${vat ? `<div style="font-size:13px;margin-top:4px">VAT TRN: ${esc(inv.seller.trn)}${ar('رقم التسجيل الضريبي', 'text-align:left')}</div>` : `<div style="font-size:12px;margin-top:4px;color:#444">Not registered for VAT${ar('غير مسجل لضريبة القيمة المضافة', 'text-align:left')}</div>`}
-<div style="font-size:12px;font-weight:bold;letter-spacing:.04em;margin-top:14px">BILLED TO <span dir="rtl" style="font-weight:normal;color:#444">العميل</span></div>
+<td width="52%" style="padding:12px 0 12px 16px;vertical-align:top">
+${label('البائع', 'SELLER')}
+<div style="font-size:20px;font-weight:bold;margin:8px 0 2px">${esc(s.nameAr || s.name)}</div>${s.nameAr ? en(esc(s.name), 'font-size:13px;color:#333;font-weight:bold') : ''}
+<div style="font-size:13px;margin-top:8px">الاسم القانوني: ${esc(s.legalNameAr || s.legalName)}</div>${en(`Legal name: ${esc(s.legalName)}`)}
+${s.address || s.addressAr ? `<div style="font-size:13px;margin-top:6px">العنوان: ${esc(s.addressAr || s.address)}</div>${s.address ? en(`Address: ${esc(s.address)}`) : ''}` : ''}
+${vat ? `<div style="font-size:13px;margin-top:6px">رقم التسجيل الضريبي: ${ltr(esc(s.trn))}</div>${en(`VAT TRN: ${esc(s.trn)}`)}`
+    : `<div style="font-size:12px;margin-top:6px;color:#444">غير مسجل لضريبة القيمة المضافة</div>${en('Not registered for VAT')}`}
+<div style="margin-top:14px">${label('العميل', 'BILLED TO')}</div>
 <div style="font-size:13px;margin-top:4px">${billed || '&nbsp;'}</div></td>
 <td width="48%" style="padding:12px 0;vertical-align:top">
-<div style="font-size:12px;font-weight:bold;letter-spacing:.04em">ORDER DETAILS <span dir="rtl" style="font-weight:normal;color:#444">تفاصيل الطلب</span></div>
-<table width="100%" style="border-collapse:collapse;font-size:13px;margin-top:6px">
-${credit ? kv('Credit note no.', 'رقم الإشعار', inv.no) + kv('Original invoice', 'الفاتورة الأصلية', inv.refNo) : kv('Invoice no.', 'رقم الفاتورة', inv.no)}${kv('Order no.', 'رقم الطلب', inv.orderId)}${kv('Issue date', 'تاريخ الإصدار', ukDate(inv.issueDate))}${kv('Supply date', 'تاريخ التوريد', ukDate(inv.supplyDate))}
+${label('تفاصيل الطلب', 'ORDER DETAILS')}
+<table width="100%" style="border-collapse:collapse;margin-top:6px">
+${credit ? kv('رقم الإشعار', 'Credit note no.', inv.no) + kv('الفاتورة الأصلية', 'Original invoice', inv.refNo) : kv('رقم الفاتورة', 'Invoice no.', inv.no)}${kv('رقم الطلب', 'Order no.', inv.orderId)}${kv('تاريخ الإصدار', 'Issue date', ukDate(inv.issueDate))}${kv('تاريخ التوريد', 'Supply date', ukDate(inv.supplyDate))}
 </table></td></tr></table>
-<table width="100%" style="border-collapse:collapse;margin-top:20px;font-size:14px">
-<tr style="background:#eee"><th style="padding:10px 8px;text-align:left">Item${ar('الصنف', 'text-align:left;font-weight:normal')}</th><th style="padding:10px 8px;text-align:center">Qty${ar('الكمية', 'text-align:center;font-weight:normal')}</th>
-<th style="padding:10px 8px;text-align:right">Unit price${ar('سعر الوحدة', 'text-align:right;font-weight:normal')}</th><th style="padding:10px 8px;text-align:right">Amount${ar('المبلغ', 'text-align:right;font-weight:normal')}</th></tr>
+<table width="100%" style="border-collapse:collapse;margin-top:20px">
+<tr style="background:#eee">${th('الصنف', 'Item', 'right')}${th('الكمية', 'Qty', 'center')}${th('سعر الوحدة', 'Unit price', 'left')}${th('المبلغ', 'Amount', 'left')}</tr>
 ${lineRows}</table>
-<table style="border-collapse:collapse;margin:16px 0 0 auto;min-width:300px;font-size:14px">
-${inv.discount > 0 ? sum('Discount', 'خصم', `− ${money(inv.discount)}`) : ''}
-${vat ? sum(`Subtotal excl. VAT`, 'المجموع قبل الضريبة', money(inv.excl)) + sum(`VAT (${pct}%)`, 'ضريبة القيمة المضافة', money(inv.vat)) + sum(credit ? 'Total credited incl. VAT' : 'Total incl. VAT', credit ? 'إجمالي المبلغ المسترد شامل الضريبة' : 'الإجمالي شامل الضريبة', money(inv.total), true)
-    : sum(credit ? 'Total credited' : 'Total', credit ? 'إجمالي المبلغ المسترد' : 'الإجمالي', money(inv.total), true)}
-</table>
-<table width="100%" style="border-collapse:collapse;border-top:1px solid #999;margin-top:28px"><tr>
-<td style="padding-top:14px;vertical-align:top;font-size:13px"><b style="font-size:15px">Ordered via Morning Box</b><br>Platform operator: ${esc(inv.platform.operator)}<br><span style="color:#444;font-size:12px">Paid online to the platform operator as commercial agent of the seller. Delivery fees, if any, are on your Morning Box payment receipt.</span></td>
-<td dir="rtl" lang="ar" style="padding-top:14px;vertical-align:top;text-align:right;font-size:13px"><b style="font-size:15px">تم الطلب عبر منصة مورنينغ بوكس</b><br>مشغل المنصة: ستوديو نيست<br><span style="color:#444;font-size:12px">تم الدفع إلكترونياً لمشغل المنصة بصفته وكيلاً تجارياً للبائع. رسوم التوصيل، إن وجدت، مدرجة في إيصال الدفع من مورنينغ بوكس.</span></td>
-</tr></table></div>`;
-  return page ? `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(inv.no)}</title><body style="margin:0;background:#fff">${body}</body></html>` : body;
+<table style="border-collapse:collapse;margin:16px auto 0 0;min-width:320px">${totalsRows}</table>
+<div style="border-top:1px solid #999;margin-top:28px;padding-top:14px">
+<div style="font-size:15px;font-weight:bold">تم الطلب عبر منصة مورنينغ بوكس</div>${en('Ordered via Morning Box', 'font-size:12px;font-weight:bold;color:#333')}
+<div style="font-size:13px;margin-top:6px">مشغل المنصة: ستوديو نيست</div>${en(`Platform operator: ${esc(inv.platform.operator)}`)}
+<div style="font-size:12px;color:#333;margin-top:8px">تم الدفع إلكترونياً لمشغل المنصة بصفته وكيلاً تجارياً للبائع. رسوم التوصيل، إن وجدت، مدرجة في إيصال الدفع من مورنينغ بوكس.</div>
+${en('Paid online to the platform operator as commercial agent of the seller. Delivery fees, if any, are on your Morning Box payment receipt.')}
+</div></div>`;
+  return page ? `<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(inv.no)}</title><body style="margin:0;background:#fff">${body}</body></html>` : body;
 }
 
 /* The customer opens or downloads their own invoices. */

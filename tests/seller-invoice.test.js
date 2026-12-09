@@ -198,3 +198,17 @@ test('credit notes: a refund from Operations is credited for that amount', async
   assert.equal(inv.lines[0].desc, 'Refund: Croissant missing');
   assert.equal(invoiceRows(placed.body.id).find(x => x.type === 'invoice').voided, 0, 'a partial refund keeps the invoice live');
 });
+
+test('Arabic is the main language of the invoice; English is the translation', async () => {
+  const { invoiceHtml } = await import('../server/sellerInvoice.js');
+  const html = invoiceHtml({ no: 'LAVU-B1-00001', type: 'invoice', vatApplies: true, vatRate: 0.05, orderId: 'MB-1', supplyDate: '2026-12-11', issueDate: '2026-12-09',
+    seller: { name: 'Lavu Restaurant', nameAr: 'مطعم لافو', legalName: 'Lavu Restaurant L.L.C', legalNameAr: 'مطعم لافو ش.ذ.م.م', address: 'Al Quoz', addressAr: 'القوز', trn: '100123456700003' },
+    billedTo: { name: 'Layla', email: 'l@example.com' }, platform: { operator: 'Studio Nest L.L.C-FZ' },
+    lines: [{ desc: 'Personalized Breakfast Box', descAr: 'فطور يوم العمل المالح', qty: 1, unit: 40, amount: 40 }], discount: 0, excl: 40, vat: 2, total: 42 }, { page: true });
+  assert.match(html, /<html lang="ar" dir="rtl">/);
+  assert.ok(html.indexOf('فاتورة ضريبية') < html.indexOf('Tax Invoice'), 'Arabic title first');
+  assert.ok(html.indexOf('البائع') < html.indexOf('SELLER'));
+  assert.match(html, /الاسم القانوني: مطعم لافو ش\.ذ\.م\.م/);
+  assert.match(html, /العنوان: القوز/);
+  assert.match(html, /فطور يوم العمل المالح/);
+});
