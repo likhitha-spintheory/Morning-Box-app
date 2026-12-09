@@ -138,7 +138,7 @@ function BakeryForm({ b, catalog, busy, onSave }) {
         <Field label="Name"><input className="input" value={v.name} onChange={set('name')} /></Field>
         <Field label="Area"><input className="input" value={v.area} onChange={set('area')} /></Field>
         <Field label="Distance to DIFC (km)"><input className="input" inputMode="decimal" value={v.distanceKm} onChange={set('distanceKm')} /></Field>
-        {LATER_AREAS.map(a => <Field key={a.id} label={`Distance to ${a.label} (km, optional)`}><input className="input" inputMode="decimal" placeholder="Uses the DIFC distance" value={v.areaDistances[a.id]} onChange={e => setV(x => ({ ...x, areaDistances: { ...x.areaDistances, [a.id]: e.target.value } }))} /></Field>)}
+        {LATER_AREAS.map(a => <Field key={a.id} label={`Delivers to ${a.label}: distance (km)`}><input className="input" inputMode="decimal" placeholder="Empty = doesn’t deliver there" value={v.areaDistances[a.id]} onChange={e => setV(x => ({ ...x, areaDistances: { ...x.areaDistances, [a.id]: e.target.value } }))} /></Field>)}
         <Field label="Stated daily capacity (boxes)"><input className="input" inputMode="numeric" value={v.dailyCapacity} onChange={set('dailyCapacity')} /></Field>
         <Field label="Effective capacity we allocate (optional)"><input className="input" inputMode="numeric" placeholder="Same as stated" value={v.effectiveCapacity} onChange={set('effectiveCapacity')} /></Field>
         {WINDOWS.map(([w, label]) => <Field key={w} label={`Capacity ${label} (optional)`}><input className="input" inputMode="numeric" placeholder="No window limit" value={v.windowCapacity[w]} onChange={e => setV(x => ({ ...x, windowCapacity: { ...x.windowCapacity, [w]: e.target.value } }))} /></Field>)}

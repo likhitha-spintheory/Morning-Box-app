@@ -212,3 +212,35 @@ test('Arabic is the main language of the invoice; English is the translation', a
   assert.match(html, /العنوان: القوز/);
   assert.match(html, /فطور يوم العمل المالح/);
 });
+
+test('after payment the bakery’s invoice is emailed automatically (to the sign-in email when none was typed)', async () => {
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).startsWith('https://api.resend.com')) { sent.push(JSON.parse(opts.body)); return new Response('{"id":"x"}', { status: 200 }); }
+    return realFetch(url, opts);
+  };
+  Object.assign(process.env, { RESEND_API_KEY: 'test', EMAIL_FROM: 'Morning Box <orders@morningbox.ae>', APP_URL: 'https://morningbox.ae' });
+  try {
+    const t = await signIn('500000991');
+    await call('PUT', '/me/profile', profile, t);
+    const uid = db.prepare("SELECT id FROM users WHERE mobile LIKE '%500000991'").get().id;
+    db.prepare("UPDATE users SET login_email = 'layla@example.com' WHERE id = ?").run(uid);
+    const placed = await call('POST', '/orders', { ...bodyFor(dates[9]), email: '' }, t);
+    assert.equal(placed.status, 201, JSON.stringify(placed.body));
+    await new Promise(r => setTimeout(r, 50));
+    const mail = sent.find(m => /invoice/i.test(m.subject) && m.subject.includes(placed.body.id));
+    assert.ok(mail, `invoice email sent (got: ${sent.map(m => m.subject).join(' | ')})`);
+    assert.deepEqual(mail.to, ['layla@example.com']);
+    assert.match(mail.html, /فاتورة/);
+    assert.match(mail.html, /https:\/\/morningbox\.ae\/assets\/morningbox-invoice-logo\.png/, 'the email links the logo');
+    assert.ok(db.prepare('SELECT emailed_at FROM seller_invoices WHERE order_id = ?').get(placed.body.id).emailed_at, 'marked as sent');
+    /* Cancelling sends the credit note. */
+    await call('POST', `/orders/${placed.body.id}/days/${dates[9]}/cancel`, null, t);
+    await new Promise(r => setTimeout(r, 50));
+    assert.ok(sent.some(m => /Credit note/.test(m.subject) && m.subject.includes(placed.body.id)), 'credit note emailed');
+  } finally {
+    globalThis.fetch = realFetch;
+    for (const k of ['RESEND_API_KEY', 'EMAIL_FROM', 'APP_URL']) delete process.env[k];
+  }
+});

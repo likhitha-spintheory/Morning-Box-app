@@ -92,7 +92,7 @@ function snapshot({ s, orderId, date, billedTo, lines, discount }) {
 
 /* Personal day: one box from one bakery. Food price = day price without the delivery fee (after discounts). */
 function personalInvoices(date, final, orderId) {
-  const rows = db.prepare(`SELECT d.*, o.user_id, o.email, u.first_name FROM order_days d JOIN orders o ON o.id = d.order_id
+  const rows = db.prepare(`SELECT d.*, o.user_id, COALESCE(NULLIF(o.email, ''), u.email, u.login_email) AS email, u.first_name FROM order_days d JOIN orders o ON o.id = d.order_id
     LEFT JOIN users u ON u.id = o.user_id WHERE d.date = ? AND d.cancelled = 0 AND d.bakery_id IS NOT NULL AND ${PAID}
     AND (d.seller_fixed = 1 OR ? = 1) AND (? IS NULL OR d.order_id = ?)`).all(date, final ? 1 : 0, orderId, orderId);
   return rows.map(d => {
