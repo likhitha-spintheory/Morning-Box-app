@@ -14,8 +14,12 @@
     ]
   },
   "android": {
-    "webContentsDebuggingEnabled": true,
+    "webContentsDebuggingEnabled": false,
     "allowMixedContent": false
+  },
+  "ios": {
+    "contentInset": "never",
+    "webContentsDebuggingEnabled": false
   },
   "plugins": {
     "SystemBars": {

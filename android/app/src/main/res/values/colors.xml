@@ -4,5 +4,6 @@
     <color name="colorPrimaryDark">#FBF7EF</color>
     <color name="colorAccent">#D99A12</color>
     <color name="mbIvory">#FBF7EF</color>
+    <color name="mbIconIvory">#FDF8F1</color>
     <color name="mbEspresso">#3B2D22</color>
 </resources>

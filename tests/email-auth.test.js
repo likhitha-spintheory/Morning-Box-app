@@ -155,3 +155,31 @@ test('a WhatsApp message Meta refuses is a 502 and can be retried straight away'
     assert.equal((await call('POST', '/auth/otp', { mobile: '507771299' })).status, 502);
   });
 });
+
+/* App Store and Google Play review: a fixed code for one reviewer email, nothing sent, off unless both env values are set. */
+test('store review sign-in uses the fixed code only for the review email', async () => {
+  const { reviewLogin } = await import('../server/auth.js');
+  assert.equal(reviewLogin('review@morningbox.ae', {}), null);
+  assert.equal(reviewLogin('review@morningbox.ae', { REVIEW_LOGIN_EMAIL: 'review@morningbox.ae', REVIEW_LOGIN_CODE: '12345' }), null);
+  assert.equal(reviewLogin('other@example.com', { REVIEW_LOGIN_EMAIL: 'review@morningbox.ae', REVIEW_LOGIN_CODE: '246810' }), null);
+  assert.equal(reviewLogin(' Review@MorningBox.ae ', { REVIEW_LOGIN_EMAIL: 'review@morningbox.ae', REVIEW_LOGIN_CODE: '246810' }), '246810');
+
+  process.env.REVIEW_LOGIN_EMAIL = 'review@morningbox.ae';
+  process.env.REVIEW_LOGIN_CODE = '246810';
+  try {
+    await withResend(() => { throw new Error('nothing should be sent'); }, async sent => {
+      const otp = await call('POST', '/auth/otp', { email: 'review@morningbox.ae' });
+      assert.equal(otp.status, 200);
+      assert.equal(otp.body.devCode, undefined);
+      assert.equal(sent.length, 0);
+      const wrong = await call('POST', '/auth/verify', { email: 'review@morningbox.ae', code: '000000', firstName: 'Reviewer' });
+      assert.equal(wrong.status, 400);
+      const ok = await call('POST', '/auth/verify', { email: 'review@morningbox.ae', code: '246810', firstName: 'Reviewer' });
+      assert.equal(ok.status, 200);
+      assert.ok(ok.body.token);
+    });
+  } finally {
+    delete process.env.REVIEW_LOGIN_EMAIL;
+    delete process.env.REVIEW_LOGIN_CODE;
+  }
+});

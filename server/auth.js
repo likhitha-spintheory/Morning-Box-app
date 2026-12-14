@@ -162,8 +162,17 @@ export function requireUser(req, res, next) {
   next();
 }
 
+/** App Store and Google Play review: one sign-in email whose code is fixed, so a reviewer can sign in without
+    receiving mail. Set REVIEW_LOGIN_EMAIL and REVIEW_LOGIN_CODE (6 digits) in the server env only while a review is
+    open; with either unset this does nothing. */
+export function reviewLogin(email, env = process.env) {
+  const who = String(env.REVIEW_LOGIN_EMAIL || '').trim().toLowerCase();
+  const code = String(env.REVIEW_LOGIN_CODE || '');
+  return emailOk(who) && /^\d{6}$/.test(code) && String(email || '').trim().toLowerCase() === who ? code : null;
+}
+
 /** Issue a code for a number or email (its otp_codes key), enforcing resend spacing and hourly limits. Returns the code. */
-function issueCode(mobile) {
+function issueCode(mobile, fixed = null) {
   const now = Date.now();
   const row = db.prepare('SELECT * FROM otp_codes WHERE mobile = ?').get(mobile);
   const fresh = !row || !row.window_start || now - row.window_start > HOUR;
@@ -175,7 +184,7 @@ function issueCode(mobile) {
   if (sends >= OTP_SENDS_PER_HOUR || failures >= OTP_FAILURES_PER_HOUR) {
     throw new ApiError(429, 'otp_limit', `Too many codes requested. Try again in ${minutes(HOUR - (now - row.window_start))} minutes.`);
   }
-  const code = String(randomInt(0, 1e6)).padStart(6, '0');
+  const code = fixed || String(randomInt(0, 1e6)).padStart(6, '0');
   db.prepare(`INSERT INTO otp_codes (mobile, code, expires_at, attempts, sends, window_start, last_sent, failures) VALUES (?, ?, ?, 0, ?, ?, ?, ?)
     ON CONFLICT(mobile) DO UPDATE SET code = excluded.code, expires_at = excluded.expires_at, attempts = 0, sends = excluded.sends,
     window_start = excluded.window_start, last_sent = excluded.last_sent, failures = excluded.failures`)
@@ -207,6 +216,9 @@ export const authRouter = Router();
 authRouter.post('/otp', (req, res, next) => {
   limitIp(req, 'otp', 60);   // generous: a whole office can share one IP
   const target = codeTarget(req.body);
+  /* Store review account: the code is the fixed review code and nothing is sent. */
+  const review = target.email ? reviewLogin(target.email) : null;
+  if (review) { issueCode(target.key, review); return res.json({ sent: true }); }
   /* Fail before using up one of the hourly sends when the code can't be delivered. */
   if (!DEV && !target.ready()) throw target.unavailable();
   const code = issueCode(target.key);

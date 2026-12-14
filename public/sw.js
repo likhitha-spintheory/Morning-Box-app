@@ -4,7 +4,7 @@
    - Google Fonts: served from cache, refreshed in the background, so text keeps its typeface offline.
    - The runtime cache is trimmed so old hashed files from previous releases don't pile up.
    API calls are never cached. */
-const VERSION = 'v2';
+const VERSION = 'v3';   // v3: Morning Box wordmark icons
 const SHELL_CACHE = `morning-box-shell-${VERSION}`;
 const RUNTIME_CACHE = `morning-box-runtime-${VERSION}`;
 const FONT_CACHE = `morning-box-fonts-${VERSION}`;

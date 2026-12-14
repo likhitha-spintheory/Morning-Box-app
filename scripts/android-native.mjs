@@ -1,30 +1,18 @@
 // Applies Morning Box branding to the generated Android project (safe to re-run):
-// launcher icon from the approved PWA icon, Warm Ivory splash and window
-// background, and dark status/navigation bar icons on the ivory screens.
-// Icon resizing uses macOS `sips`; on other systems the Capacitor default icons stay.
-import { execFileSync } from 'node:child_process';
+// launcher icon background, Warm Ivory splash and window background, and dark
+// status/navigation bar icons on the ivory screens.
+// The launcher icons themselves (the Morning Box wordmark) are made by scripts/icons.py and kept in the project.
 import { existsSync, readdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const RES = join('android', 'app', 'src', 'main', 'res');
-const ICON = join('public', 'icons', 'morning-box-512.png');
 const IVORY = '#FBF7EF';
+const ICON_IVORY = '#FDF8F1';   // the wordmark icon's own ivory: adaptive icon background and splash, so no edge shows
 const ESPRESSO = '#3B2D22';
 if (!existsSync(RES)) { console.error('[native] android/ not found — run `npx cap add android` first'); process.exit(1); }
 
-/* Launcher icons: legacy (48dp) and adaptive foreground (108dp) per density. */
-const DENSITIES = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 };
-if (process.platform === 'darwin') {
-  for (const [d, k] of Object.entries(DENSITIES)) {
-    const dir = join(RES, `mipmap-${d}`);
-    const resize = (size, out) => execFileSync('sips', ['-z', String(size), String(size), ICON, '--out', join(dir, out)], { stdio: 'ignore' });
-    resize(Math.round(48 * k), 'ic_launcher.png');
-    resize(Math.round(48 * k), 'ic_launcher_round.png');
-    resize(Math.round(108 * k), 'ic_launcher_foreground.png');
-  }
-}
 writeFileSync(join(RES, 'values', 'ic_launcher_background.xml'),
-  `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">${IVORY}</color>\n</resources>\n`);
+  `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">${ICON_IVORY}</color>\n</resources>\n`);
 
 /* Splash: plain Warm Ivory with the app icon (Android 12+ splash API, and older devices). */
 for (const dir of readdirSync(RES).filter(d => d.startsWith('drawable'))) {
@@ -32,7 +20,7 @@ for (const dir of readdirSync(RES).filter(d => d.startsWith('drawable'))) {
 }
 writeFileSync(join(RES, 'drawable', 'splash.xml'), `<?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/mbIvory" />
+    <item android:drawable="@color/mbIconIvory" />
     <item android:width="160dp" android:height="160dp" android:gravity="center" android:drawable="@mipmap/ic_launcher_foreground" />
 </layer-list>
 `);
@@ -42,6 +30,7 @@ writeFileSync(join(RES, 'values', 'colors.xml'), `<?xml version="1.0" encoding="
     <color name="colorPrimaryDark">${IVORY}</color>
     <color name="colorAccent">#D99A12</color>
     <color name="mbIvory">${IVORY}</color>
+    <color name="mbIconIvory">${ICON_IVORY}</color>
     <color name="mbEspresso">${ESPRESSO}</color>
 </resources>
 `);
@@ -67,7 +56,7 @@ writeFileSync(join(RES, 'values', 'styles.xml'), `<?xml version="1.0" encoding="
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/splash</item>
-        <item name="windowSplashScreenBackground">@color/mbIvory</item>
+        <item name="windowSplashScreenBackground">@color/mbIconIvory</item>
         <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
