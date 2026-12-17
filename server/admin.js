@@ -10,6 +10,8 @@ import { listPromos, createPromo, updatePromo, deletePromo, discountSpend } from
 import { getPricing, savePricing, resetPricing, pricingHistory, getCompany, saveCompany, getLibrary, saveLibrary, getDelivery, saveDelivery, getAreas, saveAreas, getGlutenFree, saveGlutenFree } from './settings.js';
 import { COMPONENTS, ADDON_BREAD, ADDON_PASTRY } from '../src/domain/library.js';
 import { BASE_RECOMMENDATIONS, describe, priceLevel } from '../src/domain/recipes.js';
+import { settlementAdminRoutes, stripeOf } from './settlement.js';
+import { emailOk } from './rules.js';
 import { ALLERGENS, DIETARY, SERVICE_AREAS, dubaiTodayIso } from '../src/domain/standards.js';
 
 export const adminRouter = Router();
@@ -75,7 +77,7 @@ function bakeryOut(b) {
     id: b.id, name: b.name, area: b.area, distanceKm: b.distance_km, areaDistances: areaDistances(b), dailyCapacity: b.daily_capacity,
     effectiveCapacity: b.effective_capacity ?? null, windowCapacity: windowCapacity(b), glutenFreeCertified: !!b.gluten_free_certified,
     capabilities: bakeryCaps(b), status: b.status, statusNote: b.status_note || '', products: bakeryProducts(b),
-    danishFlavours: danishFlavours(b), contactName: b.contact_name || '', contactPhone: b.contact_phone || '', hasAccessCode: !!b.access_hash,
+    danishFlavours: danishFlavours(b), contactName: b.contact_name || '', contactPhone: b.contact_phone || '', email: b.email || '', stripe: stripeOf(b), hasAccessCode: !!b.access_hash,
     payoutPct: b.payout_pct ?? 85, nameAr: b.name_ar || '', legalNameAr: b.legal_name_ar || '', legalAddressAr: b.legal_address_ar || '', onboarding: onboardingOf(b), licenceNo: b.licence_no || '', legalName: b.legal_name || '', legalAddress: b.legal_address || '', trn: b.trn || '', licenceExpiry: b.licence_expiry || '', bakesOwnBread: !!b.bakes_own_bread, readyLeadMinutes: b.ready_lead_minutes ?? 30,
     samples: db.prepare('SELECT id, product, result, note, created_at FROM bakery_samples WHERE bakery_id = ? ORDER BY id DESC LIMIT 50').all(b.id).map(x => ({ ...x, productName: COMPONENTS[x.product]?.name || x.product })),
     openSafety: db.prepare("SELECT COUNT(*) AS n FROM exceptions WHERE resolved = 0 AND category = 'Safety' AND responsible_party = ?").get(b.name).n,
@@ -154,6 +156,7 @@ function validateBakery(input, existing = {}) {
     gluten_free_certified: input.glutenFreeCertified === undefined ? existing.gluten_free_certified || 0 : input.glutenFreeCertified ? 1 : 0,
     capabilities: json(caps), products: products === null ? null : json(products), danish_flavours: json([...new Set(flavours)]),
     contact_name: clean(input.contactName ?? existing.contact_name ?? ''), contact_phone: clean(input.contactPhone ?? existing.contact_phone ?? '', 30),
+    email: emailOf(input.email ?? existing.email ?? ''),
     licence_no: clean(input.licenceNo ?? existing.licence_no ?? '', 40), licence_expiry: validDate(input.licenceExpiry ?? existing.licence_expiry),
     /* The seller on customers' invoices (client feedback FLW-044). */
     name_ar: clean(input.nameAr ?? existing.name_ar ?? '', 120),
@@ -166,6 +169,13 @@ function validateBakery(input, existing = {}) {
     ready_lead_minutes: readyLead(input.readyLeadMinutes ?? existing.ready_lead_minutes ?? 30),
     payout_pct: payoutPct(input.payoutPct ?? existing.payout_pct ?? 85)
   };
+}
+
+/** The bakery's email (statements, and Stripe's contact for its payout account). */
+function emailOf(v) {
+  const e = String(v || '').trim().toLowerCase();
+  if (e && !emailOk(e)) throw bad('email_invalid', 'Enter a valid email for the bakery, e.g. name@bakery.com.');
+  return e || null;
 }
 
 /** UAE TRN: 15 digits, or empty while not registered for VAT. */
@@ -293,3 +303,6 @@ adminRouter.post('/bakeries/:id/access-code', (req, res) => {
 });
 export const bakeryByCode = code => (code ? db.prepare('SELECT * FROM bakeries WHERE access_hash = ?').get(hash(code)) : null);
 
+
+/* Weekly bakery settlements and Stripe Connect (server/settlement.js). */
+settlementAdminRoutes(adminRouter);

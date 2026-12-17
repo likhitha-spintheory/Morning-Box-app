@@ -47,7 +47,7 @@ async function customer(mobile, firstName, profile) {
   if (!devCode) throw new Error('No development sign-in code — is NODE_ENV production?');
   const { token } = await call('POST', '/auth/verify', { mobile, code: devCode, firstName });
   await call('POST', '/me/accept-terms', {}, token);
-  if (profile) await call('PUT', '/me/profile', profile, token);
+  if (profile) await call('PUT', '/me/profile', { ...profile, healthConsent: true }, token);
   return token;
 }
 const day = (profile, date, context, extra = {}) => {

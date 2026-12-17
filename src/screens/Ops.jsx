@@ -5,6 +5,7 @@ import { defaultStaffDate } from './StaffUi.jsx';
 import { Live, Prep, Labels } from './OpsLive.jsx';
 import { Bakeries, Pricing, Company, Products } from './OpsAdmin.jsx';
 import { Discounts } from './OpsDiscounts.jsx';
+import { Settlements } from './OpsSettlements.jsx';
 import { MenuRules } from './OpsMenu.jsx';
 import { Dashboard } from './OpsDashboard.jsx';
 import { aed } from '../domain/discounts.js';
@@ -20,7 +21,7 @@ const GROUPS = [
   ['Today', [['days', 'Live', 'clock'], ['prep', 'Production', 'bread'], ['labels', 'Labels', 'doc']]],
   ['Service', [['exceptions', 'Exceptions', 'alert'], ['support', 'Support', 'help'], ['feedback', 'Feedback', 'heart']]],
   ['Insights', [['report', 'Reports', 'bookmark'], ['closed', 'Closed days', 'cal']]],
-  ['Admin', [['bakeries', 'Bakeries', 'building'], ['menu', 'Menu rules', 'bowl'], ['products', 'Products & allergens', 'shieldAlert'], ['pricing', 'Prices', 'card'], ['discounts', 'Discounts', 'star'], ['company', 'Company', 'brief']]]
+  ['Admin', [['bakeries', 'Bakeries', 'building'], ['settlements', 'Settlements', 'card'], ['menu', 'Menu rules', 'bowl'], ['products', 'Products & allergens', 'shieldAlert'], ['pricing', 'Prices', 'card'], ['discounts', 'Discounts', 'star'], ['company', 'Company', 'brief']]]
 ];
 const TABS = GROUPS.flatMap(([group, items]) => items.map(([id, label, icon]) => ({ id, label, icon, group })));
 
@@ -52,7 +53,7 @@ export default function Ops() {
        (open rows, ticks, notes typed in other cards, "Saved." notices). */
     setError('');
     const path = { home: `/dashboard?date=${date}`, days: `/dashboard?date=${date}`, prep: `/prep?date=${date}`, labels: `/labels?date=${date}`, support: '/support', feedback: '/feedback', exceptions: '/exceptions', closed: '/closed-dates',
-      report: `/report?from=${range.from}&to=${range.to}`, bakeries: '/admin/bakeries', menu: '/admin/menu', products: '/admin/products', pricing: '/admin/pricing', discounts: '/admin/discounts', company: '/admin/company' }[tab];
+      report: `/report?from=${range.from}&to=${range.to}`, bakeries: '/admin/bakeries', settlements: '/admin/settlements', menu: '/admin/menu', products: '/admin/products', pricing: '/admin/pricing', discounts: '/admin/discounts', company: '/admin/company' }[tab];
     try { const value = await call('GET', path); setData({ key: `${tab}|${date}|${range.from}|${range.to}`, value }); } catch (e) { setError(e.message); if (e.status === 401) save(''); }
   }, [key, tab, date, range, call]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [load]);
@@ -158,6 +159,7 @@ export default function Ops() {
         {view && tab === 'closed' && <Closed items={view} busy={busy} act={act} />}
         {view && tab === 'report' && <Report data={view} />}
         {view && tab === 'bakeries' && <Bakeries items={view} call={call} act={act} busy={busy} />}
+        {view && tab === 'settlements' && <Settlements data={view} call={call} act={act} busy={busy} />}
         {view && tab === 'menu' && <MenuRules data={view} act={act} busy={busy} call={call} />}
         {view && tab === 'products' && <Products data={view} />}
         {view && tab === 'pricing' && <Pricing data={view} act={act} busy={busy} />}

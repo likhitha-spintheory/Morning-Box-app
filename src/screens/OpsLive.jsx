@@ -87,7 +87,7 @@ function Actions({ r, meta, busy, act, call, names = {} }) {
   const parts = r.kind === 'business' && r.allocation?.length > 1
     ? r.allocation.map(p => ({ bakeryId: p.bakeryId, boxes: p.boxes, special: (p.items || []).filter(it => r.production[it.entry]?.special?.length).reduce((t, it) => t + it.qty, 0) }))
     : [{ bakeryId: undefined, boxes: r.boxes, special: r.specialBoxes }];
-  const [f, setF] = useState({ delay: '', reason: meta.planIssues[0], eta: '', fail: meta.failureReasons[0], remedy: meta.remedies[1], amount: '', why: '',
+  const [f, setF] = useState({ delay: '', reason: meta.planIssues[0], eta: '', fail: meta.failureReasons[0], remedy: meta.remedies[1], amount: '', why: '', chargedTo: 'morning_box',
     /* OPS §6: the boxes are physically counted at dispatch — the fields start empty, never pre-filled with the expected numbers. */
     counts: Object.fromEntries(parts.map(p => [p.bakeryId ?? 'one', { boxes: '', special: '' }])), qc: {}, failPart: '' });
   /* Final quality check before Ready (MB-BKY-001 §4): each check is ticked, never a blanket pass. */
@@ -169,7 +169,9 @@ function Actions({ r, meta, busy, act, call, names = {} }) {
         <select className="input" style={{ ...input, width: 190 }} aria-label="Remedy" value={f.remedy} onChange={set('remedy')}>{meta.remedies.map(x => <option key={x}>{x}</option>)}</select>
         {['Credit', 'Partial Refund'].includes(f.remedy) && <input className="input" style={{ ...input, width: 100 }} inputMode="decimal" placeholder="AED" aria-label="Amount" value={f.amount} onChange={set('amount')} />}
         <input className="input" style={{ ...input, width: 240 }} placeholder="Reason (shown to the customer)" aria-label="Reason" value={f.why} onChange={set('why')} />
-        <button type="button" className="btn-text" disabled={busy || !f.why.trim()} onClick={() => window.confirm(`Apply ${f.remedy}${/Refund|Credit/.test(f.remedy) && f.amount ? ` of AED ${f.amount}` : ''}? Money moves straight away and the customer is told.`) && act('POST', `${path}/remedy`, { type: f.remedy, amount: Number(f.amount), reason: f.why.trim() })}>Apply</button>
+        {/* Bakery Partner Agreement §5.2: a refund caused by the bakery is deducted from its weekly settlement. */}
+        {f.remedy.endsWith('Refund') && done && <select className="input" style={{ ...input, width: 220 }} aria-label="Who bears the refund" value={f.chargedTo} onChange={set('chargedTo')}><option value="morning_box">Morning Box bears it</option><option value="bakery">Charge to the bakery</option></select>}
+        <button type="button" className="btn-text" disabled={busy || !f.why.trim()} onClick={() => window.confirm(`Apply ${f.remedy}${/Refund|Credit/.test(f.remedy) && f.amount ? ` of AED ${f.amount}` : ''}${f.remedy.endsWith('Refund') && done && f.chargedTo === 'bakery' ? ', charged to the bakery (deducted from its weekly settlement)' : ''}? Money moves straight away and the customer is told.`) && act('POST', `${path}/remedy`, { type: f.remedy, amount: Number(f.amount), reason: f.why.trim(), chargedTo: f.remedy.endsWith('Refund') && done ? f.chargedTo : 'morning_box' })}>Apply</button>
       </div>
     </div>
   );

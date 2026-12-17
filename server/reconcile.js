@@ -36,6 +36,15 @@ function mismatches(kind, d) {
   return issues;
 }
 
+/** Each bakery's part of one delivery day: its boxes and its share of the food price before discounts (VAT included).
+    Discounts are Morning Box's cost and the delivery fee is never the bakery's (Bakery Partner Agreement §6.1, §8.1). */
+export function bakeryShares(kind, d) {
+  const parts = kind === 'personal' ? (d.bakery_id ? [{ bakeryId: d.bakery_id, boxes: 1 }] : []) : (parse(d.allocation) || []);
+  const boxes = kind === 'personal' ? 1 : d.people;
+  const payBase = d.gross ?? (kind === 'business' ? d.total : d.price - (d.delivery_fee || 0));
+  return parts.map(p => ({ bakeryId: p.bakeryId, boxes: p.boxes, food: round(payBase * (p.boxes / boxes)) }));
+}
+
 /** The order's financial record (OPS §9, BKY §11). Business volume discounts are Morning Box's cost, not the bakery's. */
 function financeOf(kind, d) {
   const payment = kind === 'personal' ? d.price : d.total;

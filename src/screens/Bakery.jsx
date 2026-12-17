@@ -3,6 +3,7 @@ import { Icon } from '../components/ui.jsx';
 import { StaffSignIn, StaffTiles, Stepper, defaultStaffDate } from './StaffUi.jsx';
 import { addDaysIso, dubaiTodayIso } from '../domain/standards.js';
 import { ProductionPlan, LabelGrid } from './OpsLive.jsx';
+import { openStatement } from './OpsSettlements.jsx';
 
 /* Bakery View (Master Plan §8; MB-OPS-001 §3–5; MB-BKY-001 §6–7).
    Each partner bakery signs in with its own access code and sees only what is
@@ -13,7 +14,7 @@ import { ProductionPlan, LabelGrid } from './OpsLive.jsx';
 const KEY = 'morningbox.bakery';
 const CONDITIONS = ['Item Unavailable', 'Reduced Capacity', 'Special Requirement Unavailable', 'Temporarily Unavailable'];
 const small = { width: 'auto', padding: '0 14px', minHeight: 40 };
-const VIEWS = [['plan', 'Production plan', 'doc'], ['orders', 'Orders', 'box'], ['labels', 'Labels', 'bookmark'], ['conditions', 'Availability', 'cal']];
+const VIEWS = [['plan', 'Production plan', 'doc'], ['orders', 'Orders', 'box'], ['labels', 'Labels', 'bookmark'], ['conditions', 'Availability', 'cal'], ['payments', 'Payments', 'card']];
 const STEPS = ['Confirmed', 'In Preparation', 'Ready', 'Out for Delivery', 'Delivered'];
 /* Shown to the bakery in MB-BKY-001 §7 wording: accepting the plan accepts its orders. */
 const STEP_LABELS = ['Accepted', 'In Preparation', 'Ready', 'Out for Delivery', 'Delivered'];
@@ -28,7 +29,8 @@ export default function Bakery() {
   const [date, setDate] = useState(defaultStaffDate);
   const [plan, setPlan] = useState(null);
   const [labels, setLabels] = useState(null);
-  const [view, setView] = useState('plan');
+  /* Back from Stripe's payout setup (…#/bakery?payouts=done or =again): open Payments. */
+  const [view, setView] = useState(() => (/[?&]payouts=/.test(window.location.hash) ? 'payments' : 'plan'));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [opening, setOpening] = useState(false);
@@ -109,10 +111,10 @@ export default function Bakery() {
           <span className="eyebrow">{dayTitle(date)}</span>
           <h1 className="serif ops-title">{current?.[1]}</h1>
         </span>
-        <input className="input" type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)} aria-label="Date" style={{ width: 170, minHeight: 44 }} />
+        {view !== 'payments' && <input className="input" type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)} aria-label="Date" style={{ width: 170, minHeight: 44 }} />}
       </header>
       {error && <div className="banner-err no-print" role="alert"><Icon name="alert" size={18} stroke={2} />{error}</div>}
-      {plan && view !== 'labels' && (
+      {plan && !['labels', 'payments'].includes(view) && (
         <div className="no-print">
           <StaffTiles items={[
             ['box', 'Orders', plan.packing.length],
@@ -123,7 +125,7 @@ export default function Bakery() {
           ]} />
         </div>
       )}
-      {plan && view !== 'labels' && <NextStep plan={plan} view={view} setView={setView} />}
+      {plan && !['labels', 'payments'].includes(view) && <NextStep plan={plan} view={view} setView={setView} />}
       {!plan ? <p className="help">Loading…</p> : <>
         {view === 'plan' && (
           <ProductionPlan plan={plan} date={date}>
@@ -136,6 +138,7 @@ export default function Bakery() {
           <LabelGrid labels={labels} />
         </> : <p className="help">No labels for this date.</p>)}
         {view === 'conditions' && <Availability plan={plan} items={me?.items || []} date={date} busy={busy} act={act} />}
+        {view === 'payments' && <Payments call={call} />}
       </>}
       </div>
     </div>
@@ -322,6 +325,60 @@ function Availability({ plan, items, date, busy, act }) {
         <input className="input" style={{ width: 220 }} placeholder="Note" aria-label="Note" value={v.note} onChange={e => setV(x => ({ ...x, note: e.target.value }))} />
         <button type="button" className="btn-secondary" style={small} disabled={busy || (v.kind === 'Reduced Capacity' && !/^\d+$/.test(v.capacity.trim())) || (v.kind === 'Item Unavailable' && !v.item)}
           onClick={() => act('POST', '/conditions', { ...v, date, capacity: v.kind === 'Reduced Capacity' ? Number(v.capacity) : undefined })}>Send</button>
+      </div>
+    </section>
+  );
+}
+
+/* Payments (Bakery Partner Agreement §7.3, §8, Appendix C): the bakery's own Stripe account receives a transfer every
+   Monday for the mornings delivered the week before. The bakery sets it up here (Stripe-hosted, single-use link),
+   opens its Stripe dashboard (balance and payouts to its bank) and reads its weekly statements. */
+function Payments({ call }) {
+  const [data, setData] = useState(null);
+  const [state, setState] = useState({ busy: '', error: '' });
+  const load = useCallback(() => call('GET', '/payouts').then(setData).catch(e => setState({ busy: '', error: e.message })), [call]);
+  useEffect(() => { load(); }, [load]);
+  const go = async (what, path) => {
+    setState({ busy: what, error: '' });
+    try {
+      const { url } = await call('POST', path);
+      if (what === 'setup') window.location.assign(url);
+      else { window.open(url, '_blank', 'noopener'); setState({ busy: '', error: '' }); }
+    } catch (e) { setState({ busy: '', error: e.message }); }
+  };
+  const statement = async id => {
+    setState({ busy: '', error: '' });
+    try { const { html } = await call('GET', `/statements/${id}`); if (!openStatement(html)) setState({ busy: '', error: 'Allow pop-ups for this site to open the statement.' }); }
+    catch (e) { setState({ busy: '', error: e.message }); }
+  };
+  if (!data) return state.error ? <div className="banner-err" role="alert">{state.error}</div> : <p className="help">Loading…</p>;
+  const s = data.stripe;
+  return (
+    <section className="stack gap-16">
+      <div className="staff-card stack gap-10">
+        <h2 className="h3">Weekly payouts with Stripe</h2>
+        <span className="sm">Every Monday Morning Box sends your bakery the money for the mornings you delivered the week before (Monday to Sunday), less the agreed commission. It arrives in your bakery’s Stripe account and Stripe pays it into your bank account.</span>
+        <span className="strong">Status: {s.label}</span>
+        {!data.available && <span className="xs">Payouts by Stripe are not switched on yet. Morning Box will tell you when to set them up.</span>}
+        {data.available && !s.ready && (
+          <>
+            <span className="xs">{s.connected ? 'Continue where you stopped. Stripe asks for anything still missing.' : 'Stripe will ask for the trade licence, the owner’s Emirates ID or passport, and the bakery’s bank account (IBAN). It takes about 10 minutes. Have the documents ready.'}</span>
+            <button type="button" className="btn" style={{ width: 'auto', padding: '0 24px', alignSelf: 'flex-start' }} disabled={!!state.busy} onClick={() => go('setup', '/payouts/onboard')}>{state.busy === 'setup' ? 'Opening Stripe…' : s.connected ? 'Continue Stripe setup' : 'Set up payouts with Stripe'}</button>
+          </>
+        )}
+        {s.ready && s.requirementsDue > 0 && <button type="button" className="btn-secondary" style={{ ...small, alignSelf: 'flex-start' }} disabled={!!state.busy} onClick={() => go('setup', '/payouts/onboard')}>Give Stripe the missing details</button>}
+        {s.connected && data.available && <button type="button" className="btn-secondary" style={{ ...small, alignSelf: 'flex-start' }} disabled={!!state.busy} onClick={() => go('dash', '/payouts/dashboard')}>{state.busy === 'dash' ? 'Opening…' : 'Open my Stripe dashboard'}</button>}
+        {state.error && <div className="banner-err" role="alert">{state.error}</div>}
+      </div>
+      <div className="staff-card stack gap-10">
+        <h2 className="h3">Weekly statements</h2>
+        {data.statements.length === 0 ? <span className="xs">No statements yet. The first one comes on the Monday after your first delivered week.</span> : (
+          <table className="ops-table"><thead><tr><th>Week</th><th style={{ textAlign: 'right' }}>Mornings</th><th style={{ textAlign: 'right' }}>Net AED</th><th>Status</th><th /></tr></thead>
+            <tbody>{data.statements.map(x => (
+              <tr key={x.id}><td>{x.periodStart} to {x.periodEnd}</td><td style={{ textAlign: 'right' }}>{x.mornings}</td><td style={{ textAlign: 'right' }}><b>{Number(x.net).toFixed(2)}</b></td><td>{x.status}</td>
+                <td><button type="button" className="btn-text" onClick={() => statement(x.id)}>View</button></td></tr>
+            ))}</tbody></table>
+        )}
       </div>
     </section>
   );

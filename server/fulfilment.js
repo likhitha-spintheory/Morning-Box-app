@@ -17,6 +17,7 @@ import { dayRows, personalRow, businessRow, rowBakeries, health, readyBy, openSa
 import { bakeryByCode, addCondition } from './admin.js';
 import { personalUnits, businessUnits, servingBakeries } from './allocation.js';
 import { creditRefund } from './sellerInvoice.js';
+import { settlementBakeryRoutes } from './settlement.js';
 import { componentName, sizeLabel, windowLabel } from '../src/domain/app.js';
 import { packingNote, COMPONENTS } from '../src/domain/library.js';
 import { aed } from '../src/domain/discounts.js';
@@ -49,6 +50,12 @@ CREATE TABLE IF NOT EXISTS customer_credits (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 `);
+/* Who bears a refund given as service recovery (Bakery Partner Agreement §5.2): 'bakery' is deducted from that
+   bakery's weekly settlement (server/settlement.js); 'morning_box' is Morning Box's own cost. */
+for (const [col, def] of [['charged_to', "TEXT NOT NULL DEFAULT 'morning_box'"], ['charged_bakery_id', 'INTEGER'], ['settlement_line_id', 'INTEGER']]) {
+  if (!db.prepare('PRAGMA table_info(service_recovery)').all().some(c => c.name === col)) db.exec(`ALTER TABLE service_recovery ADD COLUMN ${col} ${def}`);
+}
+export const CHARGED_TO = ['morning_box', 'bakery'];
 
 const TABLE = Object.assign(Object.create(null), { personal: 'order_days', business: 'business_days' });
 const OWNER_TABLE = Object.assign(Object.create(null), { personal: 'orders', business: 'business_orders' });
@@ -428,13 +435,18 @@ export const paidBackText = ({ card, credit }) => [
   card > 0 ? `AED ${aed(card)} will be refunded to your original payment method` : '',
   credit > 0 ? `AED ${aed(credit)} is back as Morning Box credit` : ''
 ].filter(Boolean).join(' and ') || 'Nothing more is due. It was already refunded';
-export function applyRemedy(kind, id, { type, amount, reason }) {
+export function applyRemedy(kind, id, { type, amount, reason, chargedTo = 'morning_box' }) {
   if (!TABLE[kind]) throw bad('kind_invalid', 'kind must be personal or business');
   const raw = db.prepare(`SELECT d.*, o.user_id FROM ${TABLE[kind]} d JOIN ${OWNER_TABLE[kind]} o ON o.id = d.order_id WHERE d.id = ?`).get(Number(id));
   if (!raw) throw new ApiError(404, 'not_found', 'Unknown delivery.');
   if (!REMEDIES.includes(type)) throw bad('type_invalid', `Remedy must be one of: ${REMEDIES.join(', ')}.`);
   const why = String(reason || '').trim().slice(0, 200);
   if (!why) throw bad('reason_required', 'Record the reason.');
+  if (!CHARGED_TO.includes(chargedTo)) throw bad('charged_to_invalid', 'Choose who bears the refund: Morning Box or the bakery.');
+  /* Only a refund on a delivered morning can be charged to the bakery: undelivered mornings were never paid to it. */
+  const chargedBakery = chargedTo === 'bakery' && type.endsWith('Refund')
+    ? (kind === 'personal' ? raw.bakery_id : (parse(raw.allocation) || [])[0]?.bakeryId) || null : null;
+  if (chargedTo === 'bakery' && type.endsWith('Refund') && (raw.stage !== 3 || !chargedBakery)) throw bad('charged_to_invalid', 'Only a refund on a delivered morning can be charged to the bakery.');
   const price = kind === 'personal' ? raw.price : raw.total;
   /* Everything already paid back for this morning: remedies and a cancellation are both in `refund`. */
   const already = Math.max(raw.refund || 0, db.prepare(`SELECT COALESCE(SUM(amount), 0) AS n FROM service_recovery WHERE day_kind = ? AND day_id = ? AND type IN ('Partial Refund', 'Full Refund')`).get(kind, raw.id).n);
@@ -454,7 +466,7 @@ export function applyRemedy(kind, id, { type, amount, reason }) {
   const r = { orderId: raw.order_id, date: raw.date, userId: raw.user_id, kind };
   let back = { card: value, credit: 0 };
   tx(() => {
-    db.prepare('INSERT INTO service_recovery (day_kind, day_id, type, amount, reason) VALUES (?, ?, ?, ?, ?)').run(kind, raw.id, type, value, why);
+    db.prepare('INSERT INTO service_recovery (day_kind, day_id, type, amount, reason, charged_to, charged_bakery_id) VALUES (?, ?, ?, ?, ?, ?, ?)').run(kind, raw.id, type, value, why, chargedBakery ? 'bakery' : 'morning_box', chargedBakery);
     if (type.endsWith('Refund')) {
       update(kind, raw.id, { refund: money(already + value), refund_reason: why });
       /* Personal orders may have been paid partly with credit: that part goes back as credit.
@@ -693,4 +705,6 @@ bakeryRouter.post('/days/:kind/:id/state', (req, res) => {
   res.json({ ok: true });
 });
 bakeryRouter.post('/conditions', (req, res) => res.status(201).json(addCondition(req.bakery.id, req.body).conditions));
+/* Payouts: Stripe setup, the bakery's Stripe dashboard and its weekly statements (server/settlement.js). */
+settlementBakeryRoutes(bakeryRouter);
 

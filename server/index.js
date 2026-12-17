@@ -21,6 +21,7 @@ const { allocateAtCutoff, flagAtRisk } = await import('./ops.js');
 const { issueSellerInvoices, emailSellerInvoices } = await import('./sellerInvoice.js');
 const { reconcilePastMornings } = await import('./reconcile.js');
 const { processRefunds, expireCheckouts } = await import('./payments.js');
+const { runWeeklySettlements, processSettlementTransfers } = await import('./settlement.js');
 const port = Number(process.env.PORT || 8787);
 const server = createApp().listen(port, () => console.log(`Morning Box API on http://localhost:${port} (TZ ${process.env.TZ}, ${DEV ? 'development' : 'production'})`));
 /* Requests that hang are closed instead of holding connections open. */
@@ -38,6 +39,9 @@ const tick = () => {
   try { flagAtRisk(); } catch (e) { console.error('[at-risk]', e); }
   /* MB-OPS-001 §9: mornings that are over are reconciled automatically; only mismatches reach the exception queue. */
   try { reconcilePastMornings(); } catch (e) { console.error('[reconcile]', e); }
+  /* Bakery Partner Agreement §8.3: Monday statements for the week's delivered mornings, then Stripe transfers to each bakery. */
+  try { const s = runWeeklySettlements(); if (s.length) console.log(`[settlements] ${s.length} statements`); } catch (e) { console.error('[settlements]', e); }
+  processSettlementTransfers().catch(e => console.error('[settlements] transfers', e));
   try { purgeOldData(); } catch (e) { console.error('[cleanup]', e); }
   /* Card refunds that failed are retried; abandoned payment pages are closed. */
   try { expireCheckouts(); } catch (e) { console.error('[checkouts]', e); }

@@ -104,14 +104,43 @@ async function stripe(method, path, params, idempotencyKey) {
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     console.error(`[payments] Stripe ${method} ${path} ${res.status}:`, body?.error?.message);
-    throw new ApiError(502, 'payment_failed', 'The payment service refused the request. Please try again.', { stripe: body?.error?.code });
+    throw new ApiError(502, 'payment_failed', 'The payment service refused the request. Please try again.', { stripe: body?.error?.code, stripeMessage: body?.error?.message });
   }
   return body;
+}
+export { stripe as stripeApi };
+
+/* Stripe API v2 (JSON), used for Connect accounts and onboarding links (Accounts v2). */
+export const STRIPE_V2_VERSION = '2026-11-18.endive';
+export async function stripeV2(method, path, body, idempotencyKey) {
+  let res;
+  try {
+    res = await fetch(`https://api.stripe.com/v2${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}`,
+        'stripe-version': STRIPE_V2_VERSION,
+        ...(body ? { 'content-type': 'application/json' } : {}),
+        ...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {})
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(15_000)
+    });
+  } catch (e) {
+    console.error(`[payments] Stripe v2 ${method} ${path}:`, e.message);
+    throw new ApiError(502, 'payment_unavailable', 'We couldn’t reach the payment service. Please try again.');
+  }
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    console.error(`[payments] Stripe v2 ${method} ${path} ${res.status}:`, out?.error?.message);
+    throw new ApiError(502, 'payment_failed', 'The payment service refused the request. Please try again.', { stripe: out?.error?.code, stripeMessage: out?.error?.message });
+  }
+  return out;
 }
 
 /** Where the gateway sends the customer back: APP_URL (e.g. https://morningbox.ae), or this request's origin in development.
     APP_URL may list several addresses (comma-separated, e.g. live and test site): the customer returns to the one they are on. */
-function appUrl(req) {
+export function appUrl(req) {
   if (process.env.APP_URL) {
     const urls = process.env.APP_URL.split(',').map(u => u.trim().replace(/\/+$/, '')).filter(Boolean);
     const host = (req.hostname || '').toLowerCase();

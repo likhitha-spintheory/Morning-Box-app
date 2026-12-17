@@ -31,6 +31,23 @@ export function Bakeries({ items, call, act, busy }) {
   );
 }
 
+/* Weekly payouts by Stripe Connect: the bakery sets up its own Stripe account from its Bakery View (Payments). */
+function StripeLine({ b, call }) {
+  const [s, setS] = useState(b.stripe);
+  const [state, setState] = useState({ busy: false, error: '' });
+  const check = async () => {
+    setState({ busy: true, error: '' });
+    try { setS(await call('GET', `/admin/bakeries/${b.id}/stripe`)); setState({ busy: false, error: '' }); } catch (e) { setState({ busy: false, error: e.message }); }
+  };
+  return (
+    <span className="xs row" style={{ gap: 8, flexWrap: 'wrap', justifyContent: 'flex-start' }}>
+      <span>Stripe payouts: <b>{s?.label || 'Not set up'}</b>{s?.connected ? '' : b.email ? ' (the bakery starts it from Bakery View, Payments)' : ' (add the bakery email first)'}</span>
+      {s?.connected && <button type="button" className="btn-text" disabled={state.busy} onClick={check}>{state.busy ? 'Checking…' : 'Check with Stripe'}</button>}
+      {state.error && <span style={{ color: 'var(--err)' }}>{state.error}</span>}
+    </span>
+  );
+}
+
 function Bakery({ b, catalog, call, act, busy }) {
   const [mode, setMode] = useState(null);   // edit | status | condition
   const [status, setStatus] = useState({ status: b.status, note: '', verification: '' });
@@ -63,7 +80,8 @@ function Bakery({ b, catalog, call, act, busy }) {
       <span className="xs">Licence {b.licenceNo || 'not recorded'}{b.licenceExpiry ? ` (expires ${b.licenceExpiry})` : ''}, {b.bakesOwnBread ? 'bakes its own bread in-house' : 'own bread NOT confirmed'}, ready {b.readyLeadMinutes} min before each window</span>
       <span className="xs">{b.area}, {b.distanceKm} km, capacity {b.effectiveCapacity ?? b.dailyCapacity}{b.effectiveCapacity != null ? ` (stated ${b.dailyCapacity})` : ''} boxes/day{windowCaps(b.windowCapacity)}, {b.upcomingBoxes} upcoming, {approved}{b.danishFlavours.length ? `, Danish: ${b.danishFlavours.join(', ')}` : ''}</span>
       <span className="xs">Can handle: {Object.entries(b.capabilities).filter(([, v]) => v).map(([k]) => CAP_LABEL[k]).join(', ') || 'no special requirements'}{b.glutenFreeCertified ? ', gluten-free certified' : ''}</span>
-      {(b.contactName || b.contactPhone) && <span className="xs">Contact: {b.contactName} {b.contactPhone}</span>}
+      {(b.contactName || b.contactPhone || b.email) && <span className="xs">Contact: {b.contactName} {b.contactPhone}{b.email ? `, ${b.email}` : ''}</span>}
+      <StripeLine b={b} call={call} />
       <span className="xs">So far: {perf.mornings} mornings, {perf.onTime} on time, {perf.late} late, {perf.unableToFulfil} not fulfilled, Loved it {perf.loved} / Not for me {perf.notForMe}</span>
       {code && <div className="note"><span>Bakery View access code for {b.name}: <b style={{ fontSize: 18, letterSpacing: '.1em' }}>{code}</b>. Share it with the bakery now; it isn’t shown again. They sign in at <b>#/bakery</b>.</span></div>}
       {b.conditions.length > 0 && (
@@ -119,7 +137,7 @@ function BakeryForm({ b, catalog, busy, onSave }) {
     windowCapacity: Object.fromEntries(WINDOWS.map(([w]) => [w, b?.windowCapacity?.[w] ?? ''])),
     areaDistances: Object.fromEntries(LATER_AREAS.map(a => [a.id, b?.areaDistances?.[a.id] ?? ''])),
     glutenFreeCertified: !!b?.glutenFreeCertified, capabilities: b?.capabilities || {}, allProducts: b ? !b.products : false, products: b?.products || [],
-    danishFlavours: b?.danishFlavours || [], contactName: b?.contactName || '', contactPhone: b?.contactPhone || '',
+    danishFlavours: b?.danishFlavours || [], contactName: b?.contactName || '', contactPhone: b?.contactPhone || '', email: b?.email || '',
     licenceNo: b?.licenceNo || '', legalName: b?.legalName || '', legalAddress: b?.legalAddress || '', trn: b?.trn || '', licenceExpiry: b?.licenceExpiry || '', bakesOwnBread: !!b?.bakesOwnBread, onboarding: { ...(b?.onboarding || {}) }, readyLeadMinutes: b?.readyLeadMinutes ?? 30, payoutPct: b?.payoutPct ?? 85, nameAr: b?.nameAr || '', legalNameAr: b?.legalNameAr || '', legalAddressAr: b?.legalAddressAr || ''
   }));
   const set = k => e => setV(x => ({ ...x, [k]: e.target.value }));
@@ -144,6 +162,7 @@ function BakeryForm({ b, catalog, busy, onSave }) {
         {WINDOWS.map(([w, label]) => <Field key={w} label={`Capacity ${label} (optional)`}><input className="input" inputMode="numeric" placeholder="No window limit" value={v.windowCapacity[w]} onChange={e => setV(x => ({ ...x, windowCapacity: { ...x.windowCapacity, [w]: e.target.value } }))} /></Field>)}
         <Field label="Contact name"><input className="input" value={v.contactName} onChange={set('contactName')} /></Field>
         <Field label="Contact phone"><input className="input" value={v.contactPhone} onChange={set('contactPhone')} /></Field>
+        <Field label="Bakery email (weekly statements; Stripe payout account contact)"><input className="input" type="email" value={v.email} onChange={set('email')} /></Field>
         <Field label="Arabic name (on invoices, optional)"><input className="input" dir="rtl" value={v.nameAr} onChange={set('nameAr')} /></Field>
         <Field label="Legal name (seller on customer invoices)"><input className="input" placeholder={v.name} value={v.legalName} onChange={set('legalName')} /></Field>
         <Field label="Registered address (on invoices)"><input className="input" value={v.legalAddress} onChange={set('legalAddress')} /></Field>
