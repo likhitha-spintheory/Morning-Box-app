@@ -7,7 +7,16 @@ const small = { width: 'auto', padding: '0 14px', minHeight: 38 };
 const STATUS_CLASS = { Paid: 'ok', 'Paid by bank transfer': 'ok', 'Transfer pending': 'prep', 'Awaiting Stripe setup': 'prep', 'Transfer failed': 'off', 'Carried forward': 'done', 'Nothing to pay': 'done' };
 const money = n => Number(n || 0).toFixed(2);
 
-export function openStatement(html) {
+/** Opens a statement or commission invoice. In the phone app (Capacitor) pop-up windows don't work, so the
+    document is saved and the share sheet opens (save, email, print), as for customer invoices. */
+export async function openStatement(html, filename = 'Morning Box document') {
+  if (window.Capacitor?.isNativePlatform?.()) {
+    const [{ Filesystem, Directory, Encoding }, { Share }] = await Promise.all([import('@capacitor/filesystem'), import('@capacitor/share')]);
+    const name = `${filename.replace(/[^\w .-]+/g, ' ').trim() || 'document'}.html`;
+    const { uri } = await Filesystem.writeFile({ path: name, data: html, directory: Directory.Cache, encoding: Encoding.UTF8 });
+    await Share.share({ title: filename, url: uri, dialogTitle: 'Save or share' });
+    return true;
+  }
   const w = window.open('', '_blank');
   if (!w) return false;
   w.document.open(); w.document.write(html); w.document.close();
@@ -17,9 +26,9 @@ export function openStatement(html) {
 export function Settlements({ data, call, act, busy }) {
   const [refs, setRefs] = useState({});
   const [err, setErr] = useState('');
-  const open = async id => {
+  const open = async (id, what = 'statement') => {
     setErr('');
-    try { const { html } = await call('GET', `/admin/settlements/${id}/statement`); if (!openStatement(html)) setErr('Allow pop-ups for this site to open the statement.'); }
+    try { const { html } = await call('GET', `/admin/settlements/${id}/${what}`); if (!(await openStatement(html, what === 'statement' ? `Settlement statement ${id}` : `Commission invoice ${id}`))) setErr('Allow pop-ups for this site to open it.'); }
     catch (e) { setErr(e.message); }
   };
   const items = data.items || [];
@@ -27,7 +36,8 @@ export function Settlements({ data, call, act, busy }) {
     <section className="stack gap-16">
       <p className="help" style={{ margin: 0 }}>
         Every Monday from 09:00 (Dubai) each partner bakery gets a statement for the Monday to Sunday week just ended: delivered and reconciled mornings only,
-        less the Morning Box commission and any refunds charged to the bakery. The net amount is sent straight away by Stripe transfer to the bakery’s Stripe account.
+        less the Morning Box commission and any refunds charged to the bakery (the commission on refunded food is returned). Each statement comes with
+        Studio Nest’s commission invoice to the bakery. The net amount is sent straight away by Stripe transfer to the bakery’s Stripe account.
         Mornings with an open issue are held and settled once cleared. Settlements start with mornings from {data.from}.
       </p>
       {!data.stripe && <div className="banner-warn" role="status"><span>Stripe is not configured on this server, so statements wait as “Awaiting Stripe setup”. They can be paid by bank transfer and recorded here.</span></div>}
@@ -54,6 +64,7 @@ export function Settlements({ data, call, act, busy }) {
                   {s.manualRef && <div className="xs">Ref {s.manualRef}</div>}</td>
                 <td className="stack gap-6" style={{ minWidth: 200 }}>
                   <button type="button" className="btn-text" onClick={() => open(s.id)}>Statement</button>
+                  {s.commissionInvoice && <button type="button" className="btn-text" onClick={() => open(s.id, 'commission-invoice')}>{s.commissionInvoice.type === 'credit' ? 'Commission credit note' : 'Commission invoice'} {s.commissionInvoice.no}</button>}
                   {s.status === 'Transfer failed' && <button type="button" className="btn-text" disabled={busy} onClick={() => act('POST', `/admin/settlements/${s.id}/retry`)}>Retry transfer</button>}
                   {['Awaiting Stripe setup', 'Transfer failed', 'Transfer pending'].includes(s.status) && (
                     <span className="row" style={{ gap: 6 }}>

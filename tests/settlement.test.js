@@ -55,6 +55,86 @@ function morning(bakeryId, date, { stage = 3, reconciled = true, gross = 32, pri
   return { orderId: id, dayId: Number(r.lastInsertRowid) };
 }
 const lines = id => db.prepare('SELECT * FROM settlement_lines WHERE settlement_id = ? ORDER BY id').all(id);
+const r2 = n => Math.round(n * 100) / 100;
+const { SUPPLIER } = await import('../server/company.js');
+const CI = await import('../server/commissionInvoice.js');
+const invoiceOf = id => { const row = CI.commissionInvoiceOf(id); return row && { ...row, d: CI.commissionInvoiceData(row) }; };
+
+test('commission invoice: one per statement, matching it exactly; no VAT while Studio Nest has no TRN', () => {
+  const was = SUPPLIER.trn; SUPPLIER.trn = '';
+  try {
+    const b = bakery({ name: 'Invoice Bakery One' });
+    morning(b, '2027-01-04'); morning(b, '2027-01-05');
+    const s = S.buildSettlement(b, '2027-01-10');
+    const inv = invoiceOf(s.id);
+    assert.match(inv.no, /^SN-COM-\d{5}$/);
+    assert.equal(inv.type, 'invoice');
+    assert.equal(inv.d.totals.taxable, s.commission);
+    assert.equal(inv.d.totals.vat, 0);
+    assert.equal(inv.d.totals.total, 9.14);       // 2 × 4.57
+    assert.equal(inv.d.buyer.legalName, 'LA VUE RESTAURANT L.L.C');
+    assert.equal(inv.d.buyer.trn, '104623180700003');
+    assert.equal(inv.d.seller.name, SUPPLIER.name);
+    assert.equal(inv.d.settlementNo, CI.statementNo(s.id));
+    const html = CI.commissionInvoiceHtml(s.id);
+    assert.match(html, /Commission Invoice/);
+    assert.doesNotMatch(html, /Tax Invoice/);
+    assert.match(html, /Nothing to pay/);
+    assert.match(S.statementHtml(s.id), new RegExp(inv.no));
+    assert.equal(S.settlementsList(b)[0].commissionInvoice.no, inv.no);
+    assert.equal(S.buildSettlement(b, '2027-01-10').id, s.id);
+    assert.equal(CI.issueCommissionInvoice(s.id).no, inv.no, 'never issued twice for one statement');
+  } finally { SUPPLIER.trn = was; }
+});
+
+test('commission invoice with a Studio Nest TRN is a Tax Invoice with VAT 5% on the commission, equal to the statement', () => {
+  const was = SUPPLIER.trn; SUPPLIER.trn = '100000000000003';
+  try {
+    const b = bakery({ name: 'Invoice Bakery Two' });
+    const a = morning(b, '2027-01-04'); morning(b, '2027-01-05');
+    applyRemedy('personal', a.dayId, { type: 'Partial Refund', amount: 10, reason: 'Missing item', chargedTo: 'bakery' });
+    const s = S.buildSettlement(b, '2027-01-10');
+    const inv = invoiceOf(s.id);
+    assert.equal(inv.d.vatApplies, true);
+    assert.equal(inv.d.seller.trn, '100000000000003');
+    assert.equal(inv.d.lines.length, 2, 'commission line and the commission returned on the refund');
+    assert.equal(inv.d.lines[1].taxable, -1.43);  // 10 × 4.57 / 32
+    assert.equal(inv.d.totals.taxable, s.commission);
+    assert.equal(inv.d.totals.vat, s.commission_vat);
+    assert.equal(inv.d.totals.total, r2(s.commission + s.commission_vat));
+    assert.equal(r2(s.food_sales - s.commission - s.commission_vat - s.deductions), s.net, 'the statement adds up');
+    assert.match(CI.commissionInvoiceHtml(s.id), /Tax Invoice/);
+  } finally { SUPPLIER.trn = was; }
+});
+
+test('a week where refunds outweigh the commission gets a credit note against the last invoice', () => {
+  const b = bakery({ name: 'Invoice Bakery Three' });
+  const a = morning(b, '2027-01-04');
+  const first = invoiceOf(S.buildSettlement(b, '2027-01-10').id);
+  applyRemedy('personal', a.dayId, { type: 'Full Refund', reason: 'Complaint after payout', chargedTo: 'bakery' });
+  const s2 = S.buildSettlement(b, '2027-01-17');
+  const cn = invoiceOf(s2.id);
+  assert.match(cn.no, /^SN-COM-CN-\d{5}$/);
+  assert.equal(cn.type, 'credit');
+  assert.equal(cn.ref_no, first.no);
+  assert.equal(cn.d.totals.total, 4.57);         // the commission credited back
+  assert.ok(cn.seq > first.seq, 'one running number sequence');
+});
+
+test('commission invoices: admin can open any; a bakery only its own', async () => {
+  const { createHash } = await import('node:crypto');
+  const b = bakery({ name: 'Invoice Bakery Four' });
+  const other = bakery({ name: 'Invoice Bakery Five' });
+  morning(b, '2027-01-04');
+  const s = S.buildSettlement(b, '2027-01-10');
+  db.prepare('UPDATE bakeries SET access_hash = ? WHERE id = ?').run(createHash('sha256').update('444455556666').digest('hex'), b);
+  db.prepare('UPDATE bakeries SET access_hash = ? WHERE id = ?').run(createHash('sha256').update('777788889999').digest('hex'), other);
+  const own = await fetch(`${base}/bakery/statements/${s.id}/commission-invoice`, { headers: { 'x-bakery-code': '444455556666' } });
+  assert.equal(own.status, 200);
+  assert.match((await own.json()).html, /SN-COM-/);
+  assert.equal((await fetch(`${base}/bakery/statements/${s.id}/commission-invoice`, { headers: { 'x-bakery-code': '777788889999' } })).status, 404);
+  assert.equal((await fetch(`${base}/bakery/statements/${s.id}/commission-invoice`)).status, 401);
+});
 
 /* ---------- Money ---------- */
 test('commission is 15% of the food price excluding VAT; VAT on commission only with a Studio Nest TRN', () => {
@@ -98,7 +178,7 @@ test('only delivered, reconciled mornings of the week are settled; open issues a
   assert.equal(next.held, 1, 'the mismatch is still held');
 });
 
-test('a refund charged to the bakery is deducted (food at the net rate, delivery fee in full); Morning Box refunds are not', () => {
+test('a refund charged to the bakery is deducted in full and its food commission returned (§8.1 net of food refunds); Morning Box refunds are not', () => {
   const b = bakery({ name: 'Bakery Two' });
   const a = morning(b, '2027-01-04');
   const c = morning(b, '2027-01-05');
@@ -106,9 +186,13 @@ test('a refund charged to the bakery is deducted (food at the net rate, delivery
   applyRemedy('personal', c.dayId, { type: 'Partial Refund', amount: 10, reason: 'Late delivery', chargedTo: 'morning_box' });
   const s = S.buildSettlement(b, '2027-01-10');
   const refund = lines(s.id).find(l => l.kind === 'refund');
-  assert.equal(refund.deduction, 30.43);        // 27.43 + 3.00
-  assert.equal(s.deductions, 30.43);
-  assert.equal(s.net, 24.43);                   // 54.86 − 30.43
+  assert.equal(refund.deduction, 35);           // the whole refund: 32 food + 3 delivery fee
+  assert.equal(refund.commission, -4.57);       // the commission on the 32 refunded food comes back
+  assert.equal(refund.net, -30.43);             // the bakery's real cost: 27.43 + 3.00
+  assert.equal(s.commission, 4.57);             // 2 × 4.57 on sales − 4.57 returned: commission on net food only
+  assert.equal(s.deductions, 35);
+  assert.equal(s.net, 24.43);                   // 64 − 4.57 − 35
+  assert.equal(r2(s.food_sales - s.commission - s.commission_vat - s.deductions), s.net, 'the statement adds up');
   assert.throws(() => applyRemedy('personal', morning(b, '2027-01-06', { stage: 1 }).dayId, { type: 'Full Refund', reason: 'x', chargedTo: 'bakery' }), /delivered morning/);
 });
 

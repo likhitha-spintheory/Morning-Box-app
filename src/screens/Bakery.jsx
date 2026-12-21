@@ -346,9 +346,9 @@ function Payments({ call }) {
       else { window.open(url, '_blank', 'noopener'); setState({ busy: '', error: '' }); }
     } catch (e) { setState({ busy: '', error: e.message }); }
   };
-  const statement = async id => {
+  const statement = async (id, what = '') => {
     setState({ busy: '', error: '' });
-    try { const { html } = await call('GET', `/statements/${id}`); if (!openStatement(html)) setState({ busy: '', error: 'Allow pop-ups for this site to open the statement.' }); }
+    try { const { html } = await call('GET', `/statements/${id}${what}`); if (!(await openStatement(html, what ? `Commission invoice ${id}` : `Settlement statement ${id}`))) setState({ busy: '', error: 'Allow pop-ups for this site to open it.' }); }
     catch (e) { setState({ busy: '', error: e.message }); }
   };
   if (!data) return state.error ? <div className="banner-err" role="alert">{state.error}</div> : <p className="help">Loading…</p>;
@@ -376,7 +376,8 @@ function Payments({ call }) {
           <table className="ops-table"><thead><tr><th>Week</th><th style={{ textAlign: 'right' }}>Mornings</th><th style={{ textAlign: 'right' }}>Net AED</th><th>Status</th><th /></tr></thead>
             <tbody>{data.statements.map(x => (
               <tr key={x.id}><td>{x.periodStart} to {x.periodEnd}</td><td style={{ textAlign: 'right' }}>{x.mornings}</td><td style={{ textAlign: 'right' }}><b>{Number(x.net).toFixed(2)}</b></td><td>{x.status}</td>
-                <td><button type="button" className="btn-text" onClick={() => statement(x.id)}>View</button></td></tr>
+                <td className="stack gap-6"><button type="button" className="btn-text" onClick={() => statement(x.id)}>Statement</button>
+                  {x.commissionInvoice && <button type="button" className="btn-text" onClick={() => statement(x.id, '/commission-invoice')}>{x.commissionInvoice.type === 'credit' ? 'Commission credit note' : 'Commission invoice'}</button>}</td></tr>
             ))}</tbody></table>
         )}
       </div>

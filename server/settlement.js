@@ -11,7 +11,8 @@
      (Admin → Bakeries; 85.7143% = 15% of the food price excluding 5% VAT). Stripe fees are Morning Box's.
      VAT on the commission is deducted when Studio Nest has a TRN (Admin → Company).
    - Refunds the operations team charges to the bakery (service recovery, "Charged to: bakery") are deducted,
-     including any delivery fee refunded. A morning with an open issue or a reconciliation mismatch is held and
+     including any delivery fee refunded, and the commission on the refunded food is returned (§8.1: commission
+     net of food refunds). Each statement comes with Studio Nest's commission invoice (commissionInvoice.js). A morning with an open issue or a reconciliation mismatch is held and
      settled in a later week once it is cleared (§8.4). A negative week is carried forward.
    ============================================================ */
 import { db, tx } from './db.js';
@@ -19,6 +20,7 @@ import { ApiError, bad, raiseException } from './rules.js';
 import { stripeApi, stripeV2, paymentsMode, appUrl } from './payments.js';
 import { bakeryShares } from './reconcile.js';
 import { getCompany } from './settings.js';
+import { issueCommissionInvoice, commissionInvoiceOf, commissionInvoiceHtml, statementNo } from './commissionInvoice.js';
 import { dubaiTodayIso, addDaysIso } from '../src/domain/standards.js';
 
 const VAT = 0.05;
@@ -217,15 +219,17 @@ export function buildSettlement(bakeryId, end) {
       const m = split(share.food, pct, opts);
       line.run(id, b.id, 'sale', kind, d.id, d.date, d.order_id, share.boxes, m.food, m.vat, m.commission, m.commissionVat, 0, m.net, null);
     }
-    /* A refund the bakery bears: the food part comes off at the bakery's net rate (it was paid net of commission);
-       any delivery fee refunded comes off in full (§5.2). */
+    /* A refund the bakery bears (§5.2): the whole refund is deducted (food part plus any delivery fee refunded), and
+       the commission on the refunded food comes back to the bakery, with its VAT, so the commission is net of food
+       refunds (§8.1). The line is negative commission; net = −(refund − commission returned − its VAT). */
     for (const { s, d } of refunds) {
       const food = bakeryShares(s.day_kind, d).find(x => x.bakeryId === b.id)?.food || 0;
       const foodPart = r2(Math.min(s.amount, food));
-      const feePart = r2(s.amount - foodPart);
-      const perAed = food > 0 ? split(food, pct, opts).net / food : 0;
-      const deduction = r2(foodPart * perAed + feePart);
-      const lid = Number(line.run(id, b.id, 'refund', s.day_kind, s.day_id, d.date, d.order_id, null, 0, 0, 0, 0, deduction, -deduction, `${s.type}: ${String(s.reason).slice(0, 120)}`).lastInsertRowid);
+      const refund = r2(s.amount);
+      const full = food > 0 ? split(food, pct, opts) : null;
+      const back = full ? r2(foodPart * full.commission / food) : 0;
+      const backVat = opts.commissionVat ? r2(back * VAT) : 0;
+      const lid = Number(line.run(id, b.id, 'refund', s.day_kind, s.day_id, d.date, d.order_id, null, 0, 0, -back, -backVat, refund, -r2(refund - back - backVat), `${s.type}: ${String(s.reason).slice(0, 120)}`).lastInsertRowid);
       db.prepare('UPDATE service_recovery SET settlement_line_id = ? WHERE id = ?').run(lid, s.id);
     }
     for (const c of carry) {
@@ -238,6 +242,7 @@ export function buildSettlement(bakeryId, end) {
     const status = net < 0 ? STATUS.carried : net === 0 ? STATUS.nothing : (b.stripe_account_id && b.stripe_status === 'active' && stripeOn() ? STATUS.pending : STATUS.awaiting);
     db.prepare('UPDATE settlements SET mornings = ?, food_sales = ?, vat = ?, commission = ?, commission_vat = ?, deductions = ?, carried_in = ?, net = ?, status = ? WHERE id = ?')
       .run(t.mornings || 0, r2(t.food || 0), r2(t.vat || 0), r2(t.commission || 0), r2(t.cvat || 0), r2(t.deductions || 0), r2(t.carried || 0), net, status, id);
+    issueCommissionInvoice(id);   // §7.4: Studio Nest's commission invoice for this statement, same transaction
     return id;
   });
   return db.prepare('SELECT * FROM settlements WHERE id = ?').get(id);
@@ -313,7 +318,8 @@ export function markPaidManually(id, reference) {
 /* ---------- Views ---------- */
 export function settlementOut(s) {
   const b = db.prepare('SELECT name FROM bakeries WHERE id = ?').get(s.bakery_id);
-  return { id: s.id, bakeryId: s.bakery_id, bakery: b?.name || '', periodStart: s.period_start, periodEnd: s.period_end, mornings: s.mornings, foodSales: s.food_sales, vat: s.vat,
+  const ci = commissionInvoiceOf(s.id);
+  return { commissionInvoice: ci ? { no: ci.no, type: ci.type, total: ci.total, issueDate: ci.issue_date } : null, id: s.id, bakeryId: s.bakery_id, bakery: b?.name || '', periodStart: s.period_start, periodEnd: s.period_end, mornings: s.mornings, foodSales: s.food_sales, vat: s.vat,
     commission: s.commission, commissionVat: s.commission_vat, deductions: s.deductions, carriedIn: s.carried_in, net: s.net, held: s.held, status: s.status,
     transferId: s.transfer_id, transferError: s.transfer_error, manualRef: s.manual_ref, paidAt: s.paid_at, createdAt: s.created_at };
 }
@@ -336,22 +342,27 @@ export function statementHtml(id, { bakeryId = null } = {}) {
   /* The agreed rate, from the bakery's payout percentage (per-line rounding would show e.g. 14.99%). */
   const pct = s.food_sales > 0 ? (1 - (b.payout_pct ?? 85) / 100) * (s.vat > 0 ? 1 + VAT : 1) * 100 : null;
   const row = l => `<tr><td>${esc(ukDate(l.date))}</td><td>${esc(l.order_id || '')}</td><td style="text-align:right">${l.boxes ?? ''}</td><td style="text-align:right">${money(l.food)}</td><td style="text-align:right">${money(l.commission)}</td>${s.commission_vat ? `<td style="text-align:right">${money(l.commission_vat)}</td>` : ''}<td style="text-align:right">${money(l.net)}</td></tr>`;
+  const notes = [pct != null && `${pct.toFixed(2)}% of food sales excluding VAT`, s.deductions && 'net of food refunds'].filter(Boolean);
+  const commissionNote = notes.length ? ` (${notes.join(', ')})` : '';
+  const ci = commissionInvoiceOf(s.id);
+  const ciLine = ci ? `<br><b>Commission ${ci.type === 'credit' ? 'credit note' : 'invoice'}:</b> ${esc(ci.no)}` : '';
+  const refundRow = l => `<tr><td>${esc(ukDate(l.date))}</td><td>${esc(l.order_id || '')}</td><td>${esc(l.note || '')}</td><td style="text-align:right">${l.kind === 'refund' ? `−${money(l.deduction)}` : ''}</td><td style="text-align:right">${l.kind === 'refund' ? money(-(l.commission + l.commission_vat)) : ''}</td><td style="text-align:right">${money(l.net)}</td></tr>`;
   const paid = s.status === STATUS.paid ? `Paid by Stripe transfer ${esc(s.transfer_id)} on ${esc(s.paid_at)}` : s.status === STATUS.bank ? `Paid by bank transfer, reference ${esc(s.manual_ref)}, on ${esc(s.paid_at)}` : esc(s.status);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Settlement statement ${esc(s.period_end)} · ${esc(b.name)}</title>
 <style>body{font:14px/1.5 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#222;max-width:860px;margin:24px auto;padding:0 16px}h1{font-size:22px;margin:0 0 4px}table{width:100%;border-collapse:collapse;margin:12px 0}th,td{border-bottom:1px solid #ddd;padding:6px 4px;text-align:left;vertical-align:top}th{font-size:12px;text-transform:uppercase;color:#555}.tot td{border:0;padding:3px 4px}.big td{font-weight:700;font-size:16px;border-top:2px solid #222}.muted{color:#666;font-size:12px}@media print{button{display:none}}</style></head><body>
 <button onclick="window.print()" style="float:right">Print</button>
 <h1>Weekly settlement statement</h1>
 <div class="muted">Morning Box (${esc(co.name || 'Studio Nest L.L.C-FZ')}) to ${esc(b.legal_name || b.name)}${b.trn ? `, TRN ${esc(b.trn)}` : ''}</div>
-<p><b>Period:</b> ${esc(ukDate(s.period_start))} to ${esc(ukDate(s.period_end))} (Monday to Sunday)<br><b>Statement no.:</b> MB-ST-${String(s.id).padStart(5, '0')}<br><b>Status:</b> ${paid}</p>
+<p><b>Period:</b> ${esc(ukDate(s.period_start))} to ${esc(ukDate(s.period_end))} (Monday to Sunday)<br><b>Statement no.:</b> ${statementNo(s.id)}${ciLine}<br><b>Status:</b> ${paid}</p>
 <h3>Delivered mornings</h3>
 <table><tr><th>Date</th><th>Order</th><th style="text-align:right">Boxes</th><th style="text-align:right">Food sales AED (incl. VAT)</th><th style="text-align:right">Commission AED</th>${s.commission_vat ? '<th style="text-align:right">VAT on commission AED</th>' : ''}<th style="text-align:right">Payable AED</th></tr>
 ${sales.map(row).join('') || '<tr><td colspan="7">No delivered mornings in this statement.</td></tr>'}</table>
-${other.length ? `<h3>Refunds and adjustments</h3><table><tr><th>Date</th><th>Order</th><th>Detail</th><th style="text-align:right">AED</th></tr>${other.map(l => `<tr><td>${esc(ukDate(l.date))}</td><td>${esc(l.order_id || '')}</td><td>${esc(l.note || '')}</td><td style="text-align:right">${money(l.net)}</td></tr>`).join('')}</table>` : ''}
+${other.length ? `<h3>Refunds and adjustments</h3><table><tr><th>Date</th><th>Order</th><th>Detail</th><th style="text-align:right">Refund AED</th><th style="text-align:right">Commission returned AED</th><th style="text-align:right">Net AED</th></tr>${other.map(refundRow).join('')}</table>` : ''}
 <table class="tot">
 <tr><td>Food sales (VAT included)</td><td style="text-align:right">${money(s.food_sales)}</td></tr>
 ${s.vat ? `<tr><td>of which VAT 5% (the bakery's output VAT)</td><td style="text-align:right">${money(s.vat)}</td></tr>` : ''}
-<tr><td>Morning Box commission${pct != null ? ` (${pct.toFixed(2)}% of food sales excluding VAT)` : ''}</td><td style="text-align:right">−${money(s.commission)}</td></tr>
-${s.commission_vat ? `<tr><td>VAT 5% on commission</td><td style="text-align:right">−${money(s.commission_vat)}</td></tr>` : ''}
+<tr><td>Morning Box commission${commissionNote}</td><td style="text-align:right">${s.commission < 0 ? '+' : '−'}${money(Math.abs(s.commission))}</td></tr>
+${s.commission_vat ? `<tr><td>VAT 5% on commission</td><td style="text-align:right">${s.commission_vat < 0 ? '+' : '−'}${money(Math.abs(s.commission_vat))}</td></tr>` : ''}
 ${s.deductions ? `<tr><td>Refunds borne by the bakery (§5.2)</td><td style="text-align:right">−${money(s.deductions)}</td></tr>` : ''}
 ${s.carried_in ? `<tr><td>Carried from earlier weeks</td><td style="text-align:right">${money(s.carried_in)}</td></tr>` : ''}
 <tr class="big"><td>Net amount payable</td><td style="text-align:right">AED ${money(s.net)}</td></tr></table>
@@ -367,6 +378,7 @@ const later = fn => (req, res, next) => Promise.resolve(fn(req, res)).then(v => 
 export function settlementAdminRoutes(router) {
   router.get('/settlements', (_req, res) => res.json({ items: settlementsList(), from: settlementsFrom(), stripe: stripeOn() }));
   router.get('/settlements/:id/statement', (req, res) => res.json({ html: statementHtml(req.params.id) }));
+  router.get('/settlements/:id/commission-invoice', (req, res) => res.json({ html: commissionInvoiceHtml(req.params.id) }));
   /* Make last week's statements now (they are also made automatically every Monday from 09:00). */
   router.post('/settlements/run', later(async () => { const made = runWeeklySettlements(new Date(), { force: true }); await processSettlementTransfers(); return { made: made.length }; }));
   router.post('/settlements/:id/paid', (req, res) => res.json(markPaidManually(req.params.id, req.body?.reference)));
@@ -388,4 +400,5 @@ export function settlementBakeryRoutes(router) {
   router.post('/payouts/onboard', later(req => onboardingLink(req.bakery.id, appUrl(req))));
   router.post('/payouts/dashboard', later(req => dashboardLink(req.bakery.id)));
   router.get('/statements/:id', (req, res) => res.json({ html: statementHtml(req.params.id, { bakeryId: req.bakery.id }) }));
+  router.get('/statements/:id/commission-invoice', (req, res) => res.json({ html: commissionInvoiceHtml(req.params.id, { bakeryId: req.bakery.id }) }));
 }

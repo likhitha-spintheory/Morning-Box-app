@@ -126,6 +126,32 @@ test('one bakery for the whole order: if the closest cannot take every morning, 
   db.prepare("DELETE FROM bakery_conditions WHERE bakery_id = ? AND date = ?").run(ids[0], d2);
 });
 
+test('menu coverage (client, 18 Dec 2026): the closest bakery that can make EVERY chosen breakfast takes the whole order', async () => {
+  const { pickSellers } = await import('../server/allocation.js');
+  const ids = db.prepare("SELECT id FROM bakeries WHERE status = 'Active' ORDER BY distance_km").all().map(b => b.id);
+  const [near, far] = ids;
+  const keep = db.prepare('SELECT id, products FROM bakeries WHERE id IN (?, ?)').all(near, far);
+  /* The closer bakery covers part of the menu (no "special_item"); the further one covers all of it. */
+  db.prepare("UPDATE bakeries SET products = ? WHERE id = ?").run(JSON.stringify(['common_item']), near);
+  db.prepare("UPDATE bakeries SET products = NULL WHERE id = ?").run(far);
+  try {
+    const unit = items => [{ entry: 0, qty: 1, special: false, needs: [], glutenFree: false, items, flavours: [] }];
+    const row = (date, items) => ({ kind: 'personal', date, window: 'w2', area: 'DIFC', boxes: 1, units: unit(items) });
+    /* 1. A breakfast both can make: distance decides, the closer bakery. */
+    assert.equal(pickSellers([row(dates[5], ['common_item'])])[0][0].bakeryId, near);
+    /* 2. A breakfast only the full-menu bakery makes: the whole order goes there. */
+    assert.equal(pickSellers([row(dates[5], ['special_item'])])[0][0].bakeryId, far);
+    /* 3. Several mornings, only one with that breakfast: still one bakery for the whole order, the full-menu one. */
+    const parts = pickSellers([row(dates[5], ['common_item']), row(dates[6], ['special_item']), row(dates[7], ['common_item'])]);
+    assert.deepEqual([...new Set(parts.map(p => p[0].bakeryId))], [far], 'never split, all mornings with the bakery that can make everything');
+    /* 4. The full-menu bakery doesn't deliver to that address: nothing is charged, the customer is told before payment. */
+    db.prepare("UPDATE bakeries SET status = 'Suspended' WHERE id IN (" + ids.filter(id => id !== near).join(',') + ')').run();
+    try {
+      assert.throws(() => pickSellers([row(dates[5], ['special_item'])]), e => e.code === 'capacity_full');
+    } finally { db.prepare("UPDATE bakeries SET status = 'Active' WHERE id IN (" + ids.filter(id => id !== near).join(',') + ')').run(); }
+  } finally { for (const k of keep) db.prepare('UPDATE bakeries SET products = ? WHERE id = ?').run(k.products, k.id); }
+});
+
 test('when no bakery can take a morning, the date is unavailable with dates offered instead (before payment)', async () => {
   const { pickSellers } = await import('../server/allocation.js');
   const ids = db.prepare("SELECT id FROM bakeries WHERE status = 'Active'").all().map(b => b.id);
