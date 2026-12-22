@@ -4,7 +4,9 @@ android {
     namespace = "ae.morningbox.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "ae.morningbox.app"
+        // Google Play package name (client, 22 Dec 2026). Permanent after the first upload. The code namespace and the
+        // iPhone bundle ID stay ae.morningbox.app; they are separate and need not match.
+        applicationId "morningbox.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode((System.getenv('MB_VERSION_CODE') ?: '1') as int)

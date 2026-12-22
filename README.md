@@ -112,7 +112,7 @@ Release signing comes from the environment only (no key in the project): `MB_KEY
 `MB_KEY_ALIAS`, `MB_KEY_PASSWORD`; versions from `MB_VERSION_CODE` (+1 for every Play upload) and
 `MB_VERSION_NAME`. Create the upload key once and keep it safe — Google Play needs the same key for every update:
 `keytool -genkeypair -keystore morningbox-upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000`.
-Release builds require an `https://` app URL and have web debugging switched off. App ID: `ae.morningbox.app`
+Release builds require an `https://` app URL and have web debugging switched off. Google Play package name: `morningbox.app` (permanent once uploaded); iPhone bundle ID and code namespace: `ae.morningbox.app`
 (change it in `scripts/apk.mjs` before the first Play upload).
 
 ### Test release: a link and an APK for testers
