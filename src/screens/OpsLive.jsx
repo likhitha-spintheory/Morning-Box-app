@@ -55,7 +55,11 @@ export function Live({ data, meta, busy, act, call }) {
               <tr className={['Late', 'Failed', 'Attention Required'].includes(r.health) || r.safetyHold || r.safetyCheck ? 'warn' : ''}>
                 <td>{r.orderId}{r.kind === 'business' ? ' (business)' : ''}{r.safetyHold ? ', SAFETY HOLD' : ''}{r.safetyCheck ? ', ALLERGY CHECK OPEN' : ''}{r.needs?.length ? <><br /><small>Needs: {r.needs.join(', ')}</small></> : null}</td>
                 <td>{windowLabel(r.window)}<br /><small>Ready by {r.readyBy}</small></td>
-                <td>{r.address.building}, {r.address.unit || r.address.office}</td>
+                <td>
+                  {[r.address.building, r.address.unit || r.address.office, r.address.area].filter(Boolean).join(', ')}
+                  <br /><small>{r.kind === 'business' ? 'Reception or contact person' : r.address.handover === 'door' ? 'Door' : 'Reception'}{r.address.notes ? `. ${r.address.notes}` : ''}</small>
+                  {r.contact && (r.contact.name || r.contact.phone) && <><br /><small>{r.contact.name}{r.contact.phone ? <>{r.contact.name ? ', ' : ''}<a href={`tel:${r.contact.phone.replace(/[^\d+]/g, '')}`}>{r.contact.phone}</a></> : null}</small></>}
+                </td>
                 <td>{r.boxes}{r.specialBoxes ? <><br /><small>{r.specialBoxes} special</small></> : null}</td>
                 <td>{bakeryOf(r, names)}</td>
                 <td><small>Bakery: {r.bakeryState || '—'}{r.delayMinutes ? ` (+${r.delayMinutes} min)` : ''}<br />Delivery: {r.deliveryState || '—'}<br />Customer sees: {STAGE[r.stage]}{r.lateNote ? `, around ${r.lateNote}` : ''}</small></td>

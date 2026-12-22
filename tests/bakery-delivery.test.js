@@ -161,3 +161,18 @@ test('per-window capacity: validated; a bakery with w1 capacity 0 gets no w1 ord
   await ok('PUT', `/admin/bakeries/${A.id}`, { windowCapacity: null });
   assert.equal(db.prepare('SELECT window_capacity FROM bakeries WHERE id = ?').get(A.id).window_capacity, null);
 });
+
+test('Morning Box delivers (client, 22 Dec 2026): the staff delivery list has the customer name and phone; the Bakery View never does', async () => {
+  const date = dates[3];
+  const { o, id } = await order('509400077', date);
+  const row = (await ok('GET', `/dashboard?date=${date}`)).body.rows.find(r => r.kind === 'personal' && r.id === id);
+  assert.equal(row.contact.name, 'Noor');
+  assert.match(row.contact.phone, /^\+971509400077$/);
+  assert.equal(row.address.notes, address.notes);
+  assert.equal(row.address.handover, 'door');
+  await ops('POST', '/allocate', { date });
+  const B = await bakeryCode(id);
+  const plan = JSON.stringify((await bk('GET', `/plan?date=${date}`, null, B)).body);
+  assert.ok(plan.includes(o.id));
+  assert.ok(!plan.includes('509400077') && !plan.includes('Noor"'), 'the bakery must not see the customer phone or name');
+});

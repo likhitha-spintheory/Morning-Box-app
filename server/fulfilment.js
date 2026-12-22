@@ -597,7 +597,16 @@ export function registerFulfilmentRoutes(router) {
     const date = String(req.query.date || '');
     if (!isIsoDate(date)) throw bad('date_invalid', 'Pass a date as YYYY-MM-DD');
     const now = new Date();
-    const rows = dayRows(date).map(r => ({ ...r, health: health(r, now) }));
+    /* Who to ask for at the drop-off and the number to call (Morning Box delivers at launch, client 22 Dec 2026).
+       Staff only: the Bakery View never gets this (it sees the drop-off point without the customer's name or phone). */
+    const users = Object.fromEntries(db.prepare('SELECT id, first_name, mobile FROM users').all().map(u => [u.id, u]));
+    const contactOf = r => {
+      const a = r.address || {};
+      if (r.kind === 'business') return { name: [a.contact, a.company].filter(Boolean).join(', '), phone: a.mobile || '' };
+      const u = users[r.userId] || {};
+      return { name: u.first_name || '', phone: String(u.mobile || '').startsWith('+') ? u.mobile : a.mobile || '' };
+    };
+    const rows = dayRows(date).map(r => ({ ...r, health: health(r, now), contact: contactOf(r) }));
     const counts = rows.reduce((c, r) => ({ ...c, [r.health]: (c[r.health] || 0) + 1 }), {});
     const share = (r, b) => rowParts(r).filter(p => p.bakeryId === b).reduce((t, p) => t + p.boxes, 0);
     const plans = bakeriesFor(date).map(b => ({ bakeryId: b.id, bakery: b.name, capacity: b.capacity, booked: rows.filter(r => rowBakeries(r).includes(b.id)).reduce((t, r) => t + r.boxes, 0), plan: planStatus(b.id, date),
