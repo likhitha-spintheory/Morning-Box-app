@@ -18,7 +18,7 @@ workflows:
       groups:
         - app_store_credentials
       vars:
-        BUNDLE_ID: ae.morningbox.app
+        BUNDLE_ID: morningbox.app
         MB_APP_URL: https://morningbox.ae
       node: 22
       xcode: latest
