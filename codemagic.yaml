@@ -2,18 +2,20 @@
 # Builds on Codemagic's Mac, signs with Studio Nest's Apple account and uploads to App Store Connect (TestFlight),
 # so no Mac of our own is needed. Started by hand from the Codemagic dashboard.
 #
-# One-time setup in Codemagic → Team settings → Global variables and secrets, group "app_store_credentials":
-#   APP_STORE_CONNECT_ISSUER_ID       App Store Connect → Users and Access → Integrations → App Store Connect API
-#   APP_STORE_CONNECT_KEY_IDENTIFIER  the Key ID of that API key (role: App Manager)
-#   APP_STORE_CONNECT_PRIVATE_KEY     the contents of the downloaded AuthKey_XXXX.p8 file
-#   CERTIFICATE_PRIVATE_KEY           an RSA key for the distribution certificate:
-#                                     ssh-keygen -t rsa -b 2048 -m PEM -f mb_cert_key -q -N ""  (paste mb_cert_key)
-# Mark all four as secure. They never go in this repository.
+# One-time setup in Codemagic, team "Morning Box":
+#   1. Team settings -> Team integrations -> Developer Portal: the App Store Connect API key (role: App Manager),
+#      saved with the name "Morning Box". Hessam uploads the .p8 file there.
+#   2. Team settings -> Global variables and secrets, group "app_store_credentials", marked secure:
+#      CERTIFICATE_PRIVATE_KEY   an RSA key for the distribution certificate:
+#                                ssh-keygen -t rsa -b 2048 -m PEM -f mb_cert_key -q -N ""  (paste mb_cert_key)
+# Neither key ever goes in this repository.
 workflows:
   ios-testflight:
     name: iPhone app to TestFlight
     instance_type: mac_mini_m2
     max_build_duration: 60
+    integrations:
+      app_store_connect: Morning Box
     environment:
       groups:
         - app_store_credentials
@@ -44,7 +46,5 @@ workflows:
       - /tmp/xcodebuild_logs/*.log
     publishing:
       app_store_connect:
-        api_key: $APP_STORE_CONNECT_PRIVATE_KEY
-        key_id: $APP_STORE_CONNECT_KEY_IDENTIFIER
-        issuer_id: $APP_STORE_CONNECT_ISSUER_ID
+        auth: integration
         submit_to_testflight: false
