@@ -4,7 +4,7 @@
 #
 # One-time setup in Codemagic, team "Morning Box":
 #   1. Team settings -> Team integrations -> Developer Portal: the App Store Connect API key (role: App Manager),
-#      saved with the name "Morning Box". Hessam uploads the .p8 file there.
+#      saved with the name "Codemagic". Hessam uploaded the .p8 file there.
 #   2. Team settings -> Global variables and secrets, group "app_store_credentials", marked secure:
 #      CERTIFICATE_PRIVATE_KEY   an RSA key for the distribution certificate:
 #                                ssh-keygen -t rsa -b 2048 -m PEM -f mb_cert_key -q -N ""  (paste mb_cert_key)
@@ -15,7 +15,7 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 60
     integrations:
-      app_store_connect: Morning Box
+      app_store_connect: Codemagic
     environment:
       groups:
         - app_store_credentials
