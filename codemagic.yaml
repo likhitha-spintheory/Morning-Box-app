@@ -41,7 +41,7 @@ workflows:
           import json, re, sys
           found = [([int(n) for n in re.findall(r"\d+", runtime)], d["udid"], d["name"])
                    for runtime, devices in json.load(sys.stdin)["devices"].items() if "iOS" in runtime
-                   for d in devices if d["name"].startswith("iPhone")]
+                   for d in devices if re.fullmatch(r"iPhone \d+ Pro Max", d["name"])]
           version, udid, name = max(found)
           print(f"{name}, iOS {version}", file=sys.stderr)
           print(udid)')
@@ -51,13 +51,13 @@ workflows:
           APP_PID=$(xcrun simctl launch "$DEVICE" "$BUNDLE_ID" | awk '{print $NF}')
           echo "Opened, process $APP_PID"
           sleep 30
-          xcrun simctl io "$DEVICE" screenshot build/launch-check/launch.png
           if ! kill -0 "$APP_PID"; then
             echo "The app closed by itself after opening."
             cat ~/Library/Logs/DiagnosticReports/App-*.ips | head -c 20000 || true
             exit 1
           fi
           echo "Still running after 30 seconds."
+          xcrun simctl io "$DEVICE" screenshot build/launch-check/launch.png || echo "No screenshot."
           xcrun simctl shutdown "$DEVICE"
       - name: Signing (creates the certificate and profile in Studio Nest's Apple account if missing)
         script: |
