@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { CONSENT } from '../../legal/documents.js';
 import { put, track } from '../../api.js';
-import { Screen, TopBar, Option, Chip, Footer, Icon, Tick, SunArc, Go, InfoTip, goBack } from '../../components/ui.jsx';
+import { Screen, TopBar, Option, Chip, Footer, Icon, Tick, SunArc, Go, InfoTip, UnavailableNote, goBack } from '../../components/ui.jsx';
 import { useStore } from '../../state/store.jsx';
-import { EATING_STYLES, PREFERENCES, DIETARY, ALLERGENS, allergyLabel, dietLabel } from '../../domain/app.js';
+import { useConfig } from '../../state/config.js';
+import { EATING_STYLES, PREFERENCES, DIETARY, ALLERGENS, allergyLabel, dietLabel, orderingUnavailable } from '../../domain/app.js';
 import { glutenFreeBlocked, GLUTEN_FREE_MESSAGE } from '../../domain/standards.js';
 
 export const hasHealthData = p => !!(p.dietary?.length || p.allergies?.length || (p.otherAllergies || '').trim());
@@ -36,6 +37,8 @@ function useStep(nextPath) {
   const profile = editing ? draft : state.profile;
   const update = fn => (editing ? setDraft(d => { const n = structuredClone(d); fn(n); return n; }) : set(s => { fn(s.profile); }));
   /* `fix` adjusts the profile being saved (e.g. drops allergy data the customer didn't agree to keep). */
+  /* Client feedback 25 Dec 2026: a saved profile with nothing to order goes Home, not on to choosing breakfasts. */
+  const home = `${state.session && state.user ? '/today' : '/'}?saved=1`;
   const goNext = async (extra = s => s, fix = null) => {
     const fixed = p => { const n = structuredClone(p); if (fix) fix(n); return n; };
     if (!editing) {
@@ -45,7 +48,10 @@ function useStep(nextPath) {
       if (state.session && nextPath === '/plan/dates') {
         await put('/me/profile', prof).then(() => markProfileSynced(prof)).catch(() => {});
       }
-      set(s => { s.profile = prof; extra(s); }); nav(nextPath); return;
+      set(s => { s.profile = prof; extra(s); });
+      if (nextPath === '/plan/dates' && orderingUnavailable(prof)) nav(home, { replace: true });
+      else nav(nextPath);
+      return;
     }
     const saving = fixed(draft);
     let review = [];
@@ -59,7 +65,7 @@ function useStep(nextPath) {
     }
     set(s => { s.profile = saving; extra(s); });
     const withdrawn = !saving.healthConsent && state.profile.healthConsent && !hasHealthData(saving);
-    if (editing === 'plan') { goBack(nav); return; }
+    if (editing === 'plan') { if (orderingUnavailable(saving)) nav(home, { replace: true }); else goBack(nav); return; }
     nav(review.length ? `/me?review=${review.length}` : withdrawn ? '/me?withdrawn=1' : '/me');
   };
   return { editing, goNext, profile, update, busy, error };
@@ -162,7 +168,10 @@ export function Dietary() {
     goNext(done, p => { if (!hasHealthData(p)) p.healthConsent = false; });
   };
   const withoutData = () => goNext(done, p => { p.dietary = []; p.allergies = []; p.otherAllergies = ''; p.healthConsent = false; });
-  const gfBlocked = consent && glutenFreeBlocked(dietary);   // client feedback PRD-004
+  useConfig();   // the menu and the gluten-free switch come from the server
+  const stuck = orderingUnavailable(profile);
+  /* Client feedback PRD-004. With a Gluten / Wheat allergy the profile can be saved, so that message is shown instead. */
+  const gfBlocked = consent && glutenFreeBlocked(dietary) && !allergies.includes('gluten');
   const safetyText = allergies.length
     ? `We’ll leave out anything with ${allergies.map(a => allergyLabel(a).split(' /')[0].toLowerCase()).join(', ')}.`
     : other.trim() ? 'We’ll check your other allergies with the bakery.'
@@ -171,7 +180,10 @@ export function Dietary() {
 
   return (
     <Frame step={3} back="/profile/preferences" editing={editing}
-      footer={<button className="btn" disabled={busy || gfBlocked} onClick={finish}>{editing ? (busy ? 'Saving…' : 'Save') : <Go>Save my profile</Go>}</button>}>
+      footer={<>
+        {stuck && <span className="hint" style={{ justifyContent: 'center', fontStyle: 'italic' }}><Icon name="tickCircle" size={20} stroke={1.6} />Your profile can still be saved.</span>}
+        <button className="btn" disabled={busy || gfBlocked} onClick={finish}>{editing ? (busy ? 'Saving…' : 'Save') : <Go>Save my profile</Go>}</button>
+      </>}>
       <Heading q="Do you have any dietary requirements or allergies?" help="Safety always comes first. Anything you mark here is never recommended to you." tip="We never recommend anything you mark here, in breakfasts, swaps or extras. If you add an allergy later, mornings you’ve already ordered are checked again." />
       <section className="card stack gap-16" style={{ padding: 20 }} aria-labelledby="dr">
         <h2 id="dr" className="h3 row" style={{ justifyContent: 'flex-start', gap: 12, fontSize: 18 }}><Icon name="leafy" size={20} stroke={1.6} />Dietary requirements</h2>
@@ -185,6 +197,7 @@ export function Dietary() {
         <div className="chips">
           {ALLERGENS.map(a => <Chip key={a.id} on={allergies.includes(a.id)} onClick={() => toggle('allergies', a.id)}>{a.label}</Chip>)}
         </div>
+        {stuck && <UnavailableNote message={stuck} />}
         <div className="field">
           <label htmlFor="oa">Other allergies <span style={{ fontWeight: 400, color: 'var(--text-3)' }}>(optional)</span></label>
           <input id="oa" className="input" maxLength={120} placeholder="e.g. fish, shellfish, mustard" value={other}
@@ -209,7 +222,7 @@ export function Dietary() {
           <button type="button" className="btn-secondary" onClick={withoutData}>Continue without saving them</button>
         </div>
       )}
-      {safetyText && consent && (
+      {safetyText && consent && !stuck && (
         <div className="note" role="status" aria-live="polite">
           <Icon name="shield" size={22} stroke={1.6} style={{ flex: 'none' }} />
           <span>{safetyText}</span>

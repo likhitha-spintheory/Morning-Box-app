@@ -5,7 +5,7 @@ import { invoiceParties } from './invoice.js';
 import { invoicesOf, sellersView, issueAndEmailOrder, syncOrderInvoices } from './sellerInvoice.js';
 import { SUPPLIER, VAT_RATE, SUPPORT, TERMS_VERSION, LEGAL } from './company.js';
 import { logConsent, setMarketing } from './consent.js';
-import { geoCheck, checkCoordinates } from './geo.js';
+import { geoCheck, geoCheckChange, checkCoordinates } from './geo.js';
 import { placeProblem, areaMessage } from '../src/domain/places.js';
 import { CONSENT_VERSION } from '../src/legal/documents.js';
 import { requireUser, userPayload, cleanName, SESSION_COOKIE, sessionUserId, cookieToken, limitIp, normaliseMobile } from './auth.js';
@@ -562,7 +562,7 @@ function editPersonalDay(userId, orderId, date, body, payment = null) {
 registerCheckoutHandler('personal_change', (userId, p, payment) => { editPersonalDay(userId, p.orderId, p.date, p.body, payment); return p.orderId; });
 
 /** Response: the order, or 202 { checkout } when the change costs more and must be paid first. */
-personalRouter.patch('/orders/:id/days/:date', requireUser, geoCheck, (req, res, next) => {
+personalRouter.patch('/orders/:id/days/:date', requireUser, geoCheckChange(req => parse(ownDay(ownOrder(req.userId, req.params.id), req.params.date).address)), (req, res, next) => {
   const r = editPersonalDay(req.userId, req.params.id, req.params.date, req.body);
   if (r.order) return res.json(serializeOrder(r.order));
   const p = { orderId: req.params.id, date: req.params.date, body: req.body };

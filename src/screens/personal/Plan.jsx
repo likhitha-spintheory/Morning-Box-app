@@ -2,7 +2,7 @@ import { priceOrder, DISCOUNTS, pctText, aed } from '../../domain/discounts.js';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  Screen, TopBar, Option, Footer, Icon, MorningPills, Qty, Ring, RuledDate, Go, InfoTip, SunArc, Tick
+  Screen, TopBar, Option, Footer, Icon, MorningPills, Qty, Ring, RuledDate, Go, InfoTip, SunArc, Tick, UnavailableNote
 } from '../../components/ui.jsx';
 import { PREF_ICON, PREF_SHORT, PREF_TITLE } from './Profile.jsx';
 import { useConfig, closedOn } from '../../state/config.js';
@@ -11,12 +11,12 @@ import { track } from '../../api.js';
 import {
   CONTEXTS, PREFERENCES, dateInfo, planningWeeks, recommendDay, hydrate, dayPrice, sizePrice, todayIso,
   canChooseSize, boxName, componentName, componentIcon, componentPortion, contextLabel, eatingLabel, prefLabel,
-  dietLabel, allergyLabel, sizeLabel, addonPrice, tomorrowIso as dubaiTomorrowIso, unsafeComponents, stillOffered, needsPreference, typeAvailable, TYPE_UNAVAILABLE, dubaiNote, boxPhoto, containsAllergens
+  dietLabel, allergyLabel, sizeLabel, addonPrice, tomorrowIso as dubaiTomorrowIso, unsafeComponents, stillOffered, needsPreference, typeAvailable, TYPE_UNAVAILABLE, orderingUnavailable, dubaiNote, boxPhoto, containsAllergens
 } from '../../domain/app.js';
 import { usePruneExpired } from '../../state/orders.jsx';
 import { BoxEditor, FlavourPicker, LoafPicker, offeredPastries } from '../../components/BoxEditor.jsx';
 import { addonGroups, applyUserSwaps } from '../../domain/engine.js';
-import { PRICING, cutoffFor, glutenFreeBlocked, GLUTEN_FREE_MESSAGE } from '../../domain/standards.js';
+import { PRICING, cutoffFor, glutenFreeBlocked, GLUTEN_FREE_MESSAGE, NO_BREAKFASTS_MESSAGE } from '../../domain/standards.js';
 
 const CONTEXT_ICON = { active: 'bolt', regular: 'brief', busy: 'clock', relaxed: 'coffee' };
 /* MB-PER-001 §2 — the purpose of each Daily Context, word for word. */
@@ -69,7 +69,8 @@ const profileKey = p => JSON.stringify([p.eatingStyle, [...p.preferences].sort()
 export function Start() {
   const { state } = useStore();
   /* A first plan that is still unpaid restarts at step 1 (answers kept), so the 5-step flow never opens on step 4. */
-  return <Navigate to={state.profileDone && !state.onboarding ? '/plan/dates' : '/profile/eating'} replace />;
+  /* A profile with nothing to order goes to Choose dates too, which explains it and offers the profile. */
+  return <Navigate to={state.profileDone && (!state.onboarding || orderingUnavailable(state.profile)) ? '/plan/dates' : '/profile/eating'} replace />;
 }
 
 /* ---------- Choose dates (style-1 P07) ---------- */
@@ -110,6 +111,22 @@ export function ChooseDates() {
   };
 
   if (!state.profileDone) return <Navigate to="/profile/eating" replace />;
+  /* Client feedback 25 Dec 2026: nothing can be ordered with this profile, so say so here instead of opening the flow. */
+  const stuck = orderingUnavailable(state.profile);
+  if (stuck) {
+    const home = state.session ? '/today' : '/';
+    return (
+      <Screen>
+        <TopBar back={home} close={null}><span className="topbar-title">Plan your mornings</span></TopBar>
+        <main className="screen-main" style={{ paddingTop: 16, gap: 24 }}><UnavailableNote message={stuck} /></main>
+        <Footer>
+          <Link to="/profile/dietary?edit=plan" className="btn">Review my profile</Link>
+          {stuck === NO_BREAKFASTS_MESSAGE && <Link to="/profile/preferences?edit=plan" className="btn-text" style={{ alignSelf: 'center' }}>Change my breakfast types</Link>}
+          <Link to={home} className="btn-text" style={{ alignSelf: 'center' }}>Back to Home</Link>
+        </Footer>
+      </Screen>
+    );
+  }
   const first = weeks[0][0];
   const today = dateInfo(todayIso());
   const tomorrowIso = dubaiTomorrowIso();
@@ -232,7 +249,7 @@ export function DailyContext() {
   const anyOpen = types.some(t => open[t]);
   const ctxOpen = !ctx || (askType ? anyOpen : !recommendDay(state.profile, ctx).none);
   useEffect(() => { if (pref && !open[pref]) setPref(null); }, [ctx]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!plan.dates.includes(iso)) return <Navigate to="/plan/dates" replace />;
+  if (!plan.dates.includes(iso) || orderingUnavailable(state.profile)) return <Navigate to="/plan/dates" replace />;
   const i = plan.dates.indexOf(iso);
   const firstRun = !!state.onboarding;
   /* Back goes to the step before this one, never through browser history (which may be empty after a reload). */
@@ -327,7 +344,7 @@ export function MorningBox() {
   if (!day) return <Navigate to={`/plan/day/${iso}/context`} replace />;
   /* The breakfast type picked for this morning was removed from the profile: pick again. */
   if (!day.saved && needsPreference(state.profile, day.preference) && day.preference) return <Navigate to={`/plan/day/${iso}/context`} replace />;
-  if (!day.cfg) return <NoMatch iso={iso} />;
+  if (!day.cfg) return orderingUnavailable(state.profile) ? <Navigate to="/plan/dates" replace /> : <NoMatch iso={iso} />;
 
   const profile = state.profile;
   const cfg = day.cfg;
@@ -643,6 +660,7 @@ export function WeeklySummary() {
     });
   }, [unsafeSaved.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!plan.dates.length) return <Navigate to={state.orders.length ? '/today' : '/plan/dates'} replace />;
+  if (orderingUnavailable(state.profile)) return <Navigate to="/plan/dates" replace />;
   const unsaved = plan.dates.find(d => !plan.days[d]?.saved);
   /* Multi-day discount is known here; the first-order discount is confirmed at review, once signed in. */
   const priced = priceOrder('personal', rows.map(d => ({ date: d, gross: dayPrice(plan.days[d].cfg, state.profile).total, boxes: 1 })));

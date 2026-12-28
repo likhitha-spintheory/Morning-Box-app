@@ -10,7 +10,7 @@ const AREA_NAMES = {
   'Meydan One': ['meydan one', 'azizi riviera', 'riviera', 'meydan one mall', 'meydan avenue'],
   'Sobha Hartland I': ['sobha hartland 1', 'sobha hartland i', 'sobha hartland', 'hartland', 'hartland greens', 'creek vistas', 'sobha creek vistas'],
   Meydan: ['meydan', 'the meydan', 'meydan hotel', 'meydan grandstand', 'meydan racecourse', 'grandstand', 'nad al sheba'],
-  DIFC: ['difc', 'dubai international financial centre', 'dubai international financial center', 'gate village', 'the gate building', 'index tower', 'burj daman', 'icd brookfield', 'liberty house', 'limestone house', 'central park towers', 'sky gardens', 'park towers difc'],
+  DIFC: ['difc', 'dubai international financial centre', 'dubai international financial center', 'gate village', 'the gate building', 'index tower', 'burj daman', 'currency house', 'icd brookfield', 'liberty house', 'limestone house', 'central park towers', 'sky gardens', 'park towers difc'],
   'Downtown Dubai': ['downtown dubai', 'downtown', 'burj khalifa', 'dubai mall', 'boulevard plaza', 'mohammed bin rashid boulevard', 'souk al bahar', 'old town', 'opera district', 'dubai opera', 'burj views', 'south ridge', 'the lofts', 'act one act two', 'burj royale', 'vida residence downtown', 'address downtown', 'emaar square'],
 };
 /* Next to a service area but not in it: checked before the area names (Sobha Hartland II is not Sobha Hartland I). */
@@ -40,6 +40,12 @@ export const AREA_BOUNDS = {
   'Downtown Dubai': { south: 25.1850, north: 25.2050, west: 55.2620, east: 55.2900 }
 };
 
+/* ~300 m allowance around each boundary so a building on the edge is not refused. */
+const MARGIN = 0.003;
+export const inBounds = (id, lat, lng) => { const b = AREA_BOUNDS[id]; return !!b && lat >= b.south - MARGIN && lat <= b.north + MARGIN && lng >= b.west - MARGIN && lng <= b.east + MARGIN; };
+/** The active delivery area containing the point, or null (boundaries overlap, so inactive areas never hide an active one). */
+export const activeAreaAt = (lat, lng) => ACTIVE_AREAS.find(id => inBounds(id, lat, lng)) || null;
+
 const norm = s => ` ${String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim()} `;
 const has = (text, name) => text.includes(` ${name} `);
 
@@ -47,7 +53,7 @@ const has = (text, name) => text.includes(` ${name} `);
 export function areaMessage() {
   const l = ACTIVE_AREAS.map(id => (id === 'DIFC' ? 'DIFC' : SERVICE_AREAS.find(a => a.id === id)?.label || id));
   const list = l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}` : l[0];
-  return `Sorry, Morning Box is currently available for delivery in ${list} only. More areas are coming soon!`;
+  return `Sorry, Morning Box is currently available for delivery in ${list} only. Please choose a delivery address in one of these areas. More areas are coming soon!`;
 }
 
 /** The area a piece of address text names: an area id, 'outside', or null when it names no known place. */
@@ -56,6 +62,20 @@ export function placeArea(text) {
   if (NEARBY_OUTSIDE.some(n => has(t, n))) return 'outside';
   for (const [area, names] of Object.entries(AREA_NAMES)) if (names.some(n => has(t, n))) return area;
   return OUTSIDE.some(n => has(t, n)) ? 'outside' : null;
+}
+
+/* Words that don't identify a building on their own ("Tower 3", "Villa 12", "Office 402"). */
+const GENERIC = new Set('the a an al at in on by no number near next to my our home house building bldg tower towers block villa villas apartment apartments flat unit office floor level room residence residences street road st rd gate door entrance reception lobby phase cluster azizi sobha dubai uae united arab emirates'.split(' '));
+/** True when the text could identify a real building (more than numbers and general words). */
+export const identifiesBuilding = text => norm(text).trim().split(' ').some(w => w.length > 1 && !/\d/.test(w) && !GENERIC.has(w));
+/** "Princess Tower, Meydan" → "princess tower": the text without a delivery area's name added at its end.
+    Null when no area name was added, or nothing that identifies a building is left. */
+export function withoutAreaSuffix(text) {
+  const t = norm(text).trim().replace(/( (dubai|uae|united arab emirates))+$/, '');
+  const names = Object.values(AREA_NAMES).flat().sort((x, y) => y.length - x.length);
+  const n = names.find(x => t.endsWith(` ${x}`));
+  const rest = n ? t.slice(0, -n.length).trim() : '';
+  return rest.includes(' ') && identifiesBuilding(rest) ? rest : null;   // one word alone is too vague to look up
 }
 
 /** Problem with an address ({ building, unit|office, notes, area }): { code, message } or null. */

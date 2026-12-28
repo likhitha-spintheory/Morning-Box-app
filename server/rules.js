@@ -11,7 +11,7 @@ import { unsafeComponents, dayProfile } from '../src/domain/app.js';
 import {
   CONTEXTS, DELIVERY_WINDOWS, DIETARY, ALLERGENS, PREFERENCES, EATING_STYLES, PRICE_LEVELS,
   isBeforeCutoff, orderableDates, isoDate, dubaiTodayIso, EXCEPTION_KINDS as BASE_EXCEPTION_KINDS, ACTIVE_AREAS, areaFor,
-  glutenFreeBlocked, GLUTEN_FREE_MESSAGE
+  glutenFreeBlocked, GLUTEN_FREE_MESSAGE, glutenAllergyBlocked, GLUTEN_ALLERGY_MESSAGE
 } from '../src/domain/standards.js';
 import { db } from './db.js';
 /* allocation.js imports this module too; the cycle is safe because neither uses the other at load time. */
@@ -107,6 +107,7 @@ export function assertCapacity(date, window, boxes, exclude = {}) {
 export function buildPersonalDay(input, profile) {
   const { context, recipeId, components, size, addons = [], danishFlavour } = input;
   if (!ids(CONTEXTS).includes(context)) throw bad('context_invalid', 'Choose a daily context.');
+  if (glutenAllergyBlocked(profile.allergies)) throw bad('gluten_allergy_unavailable', `${GLUTEN_ALLERGY_MESSAGE.title}.`);
   if (glutenFreeBlocked(profile.dietary)) throw bad('gluten_free_unavailable', GLUTEN_FREE_MESSAGE);
   /* The breakfast type picked for this morning, when the profile has several (client feedback REC-021). */
   const preference = input.preference || null;

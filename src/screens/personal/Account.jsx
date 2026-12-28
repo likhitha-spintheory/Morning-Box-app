@@ -3,7 +3,7 @@ import { priceDay, dayDiscountText, cancelEffect, aed, withDelivery } from '../.
 import { useEffect, useState } from 'react';
 import { get, post, put, patch, del, setToken, goToPayment, signIn } from '../../api.js';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Screen, TopBar, Footer, Icon, Logo, Switch, Qty, Money, Chip, PhoneField, InfoTip, PhotoPicker, AreaField, Ring } from '../../components/ui.jsx';
+import { Screen, TopBar, Footer, Icon, Logo, ProfileSaved, Switch, Qty, Money, Chip, PhoneField, InfoTip, PhotoPicker, AreaField, Ring } from '../../components/ui.jsx';
 import { download, shareText, ownerOf } from '../../api.js';
 import { useUnread } from '../Notifications.jsx';
 import { LEGAL_PAGES } from '../Legal.jsx';
@@ -183,6 +183,7 @@ export function Today() {
       </header>
       <main className="screen-main" style={{ paddingTop: 8, gap: 22 }}>
         <TermsNotice session={state.session} />
+        <ProfileSaved />
         <div className="stack gap-8">
           <span className="eyebrow grey" style={{ letterSpacing: '.24em' }}>{greet}</span>
           <h1 className="h-display" style={{ fontSize: 40 }}>Hello, <em>{state.user.firstName}.</em></h1>

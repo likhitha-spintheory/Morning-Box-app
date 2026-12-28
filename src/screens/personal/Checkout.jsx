@@ -14,6 +14,7 @@ import { priceOrder, aed, round2 } from '../../domain/discounts.js';
 import { DiscountLines, Savings, PromoField } from '../../components/Discounts.jsx';
 import { CONSENT } from '../../legal/documents.js';
 import { placeProblem } from '../../domain/places.js';
+import LocationCheck, { ADDRESS_ERRORS, focusField } from '../../components/LocationCheck.jsx';
 
 const emailValid = e => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e.trim());
 const union = (a = [], b = []) => [...new Set([...a, ...b])];
@@ -361,6 +362,7 @@ export function Delivery() {
         <div className="stack gap-8">
           <h1 className="h-display" style={{ fontSize: 34 }}>Where &amp; when?</h1>
         </div>
+        <LocationCheck onChoose={() => { if (!answered) { focusField('same-q'); return; } setEditing(true); focusField(sameForAll ? 'ar' : `ar-${dates[0]}`); }} />
         {expiredNote && <div className="note" role="status"><Icon name="clock" size={20} stroke={1.6} style={{ flex: 'none' }} /><span>{expiredNote}</span></div>}
         {multi && (
           <section className="stack gap-12" aria-labelledby="same-q">
@@ -385,7 +387,7 @@ export function Delivery() {
             {/* Client feedback FLW-022: the area comes first. */}
             <AreaField id="ar" value={a.area} invalid={touched} onChange={v => upd(d => { d.address.area = v; })} />
             <div className="field"><label htmlFor="b">Building / Tower</label>
-              <input id="b" className={`input${touched && !a.building.trim() ? ' invalid' : ''}`} placeholder="e.g. Gate Village, Building 3" value={a.building} onChange={e => upd(d => { d.address.building = e.target.value; })} /></div>
+              <input id="b" className={`input${touched && !a.building.trim() ? ' invalid' : ''}`} placeholder="e.g. Azizi Riviera 12" value={a.building} onChange={e => upd(d => { d.address.building = e.target.value; })} /></div>
             <div className="field"><label htmlFor="u">Office / Floor</label>
               <input id="u" className={`input${touched && !a.unit.trim() ? ' invalid' : ''}`} placeholder="Office 402" value={a.unit} onChange={e => upd(d => { d.address.unit = e.target.value; })} /></div>
             <div className="stack gap-8">
@@ -478,6 +480,7 @@ export function ReviewPay() {
   /* Launch discounts: is this the customer's first order, and any promo code they entered. */
   const [firstOrder, setFirstOrder] = useState(false);
   const [promo, setPromo] = useState(null);
+  const [badAddress, setBadAddress] = useState(false);
   useEffect(() => { if (state.session) get('/me').then(m => { setCredit(m.credit || 0); setFirstOrder(!!m.firstOrder); }).catch(() => {}); track('checkout_started'); }, [state.session]); // eslint-disable-line react-hooks/exhaustive-deps
   const expiredNote = usePruneExpired();
   const plan = state.plan;
@@ -529,7 +532,7 @@ export function ReviewPay() {
   const pay = async () => {
     setEmailTouched(true);
     if (emailBad) return;
-    setPaying(true); setError('');
+    setPaying(true); setError(''); setBadAddress(false);
     try {
       if (!(await syncProfile())) return;
       const order = await post('/orders', { idempotencyKey: idemKey, expectedTotal: payTotal, method: method === 'apple' ? 'apple' : 'card', email: email.trim(), ...orderBody() });
@@ -544,6 +547,7 @@ export function ReviewPay() {
         set(s => { s.plan.days[bad] = replan(s.plan.days[bad], s.profile); });
         return nav(`/plan/day/${bad}/${plan.days[bad].context ? 'box' : 'context'}`, { state: { notice: e.message } });
       }
+      setBadAddress(ADDRESS_ERRORS.includes(e.code));
       setError(e.message); setPaying(false);
     }
   };
@@ -620,6 +624,7 @@ export function ReviewPay() {
         <RefundsLink prefix="Free cancellation until 9:00 PM the night before. " />
         {SHOW_DEMO && <span className="demo-note">Development build: no card is charged. The payment gateway connects at the integration point in server/personal.js.</span>}
         <ErrorBanner>{error}</ErrorBanner>
+        {error && badAddress && <Link to="/checkout/delivery" className="btn-secondary">Change delivery address</Link>}
       </main>
       <Footer sheet>
         <button className="btn" onClick={pay} disabled={paying || unavailable}><Icon name="lock" size={20} stroke={1.8} />{paying ? 'Processing…' : `Pay AED ${aed(payTotal - creditUsed)}`}</button>

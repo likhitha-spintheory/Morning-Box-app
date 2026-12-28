@@ -9,6 +9,7 @@ import SoldBy from '../../components/SoldBy.jsx';
 import { get, post, patch, del, download, applySession, ownerOf, setToken, resetPersonal, newIdempotencyKey, track, goToPayment, signIn } from '../../api.js';
 import { pastedCode, enteredDigits, Agreement, useAgreed, RefundsLink, OffersOptIn } from '../personal/Checkout.jsx';
 import { placeProblem } from '../../domain/places.js';
+import LocationCheck, { ADDRESS_ERRORS, focusField } from '../../components/LocationCheck.jsx';
 import { useConfig, closedOn } from '../../state/config.js';
 import { Loading } from '../../state/orders.jsx';
 
@@ -191,8 +192,8 @@ function useBiz() {
 const ORDER_TYPES = [['family', 'Family & friends', 'A home, villa or apartment', 'home'], ['business', 'Business / company', 'An office or corporate delivery', 'brief']];
 const typeLabel = o => (o.orderType === 'family' ? 'Family & friends breakfast' : o.orderType === 'business' || o.company ? `Business breakfast${o.company ? `, ${o.company}` : ''}` : 'Group breakfast');
 const placeFields = family => (family
-  ? { building: ['Building or villa', 'e.g. Index Tower, or Sky Gardens'], office: ['Apartment / villa number', 'e.g. Apartment 1203'] }
-  : { building: ['Building / Tower', 'e.g. Gate Village, Building 3'], office: ['Office / Floor / Unit', 'e.g. Level 4, Office 402'] });
+  ? { building: ['Building or villa', 'e.g. Azizi Riviera 12'], office: ['Apartment / villa number', 'e.g. Apartment 1203'] }
+  : { building: ['Building / Tower', 'e.g. Azizi Riviera 12'], office: ['Office / Floor / Unit', 'e.g. Level 4, Office 402'] });
 const Err = ({ id, children }) => <span id={id} className="err-msg"><Icon name="alert" size={14} stroke={2.2} />{children}</span>;
 
 function StepBar({ n, back }) {
@@ -975,6 +976,7 @@ export function BizDelivery() {
           <span className="eyebrow">Delivery</span>
           <h1 className="q">Where should we bring breakfast?</h1>
         </div>
+        <LocationCheck onChoose={() => focusField(b.orderType ? 'bd-area' : 'ot-q')} />
         {b.dates.length > 1 && (
           <div className="seg" style={SEG2} role="radiogroup" aria-label="Delivery across days">
             <button type="button" role="radio" aria-checked={same} className={same ? 'on' : ''} onClick={() => upd(d => { d.deliverySameForAll = true; })}>{same && <Icon name="check" size={14} stroke={2.4} style={{ marginRight: 6 }} />}Same for all days</button>
@@ -1256,6 +1258,7 @@ export function BizReview() {
   const nav = useNavigate();
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState('');
+  const [badAddress, setBadAddress] = useState(false);
   const [trnTouched, setTrnTouched] = useState(false);
   /* One key per checkout: double taps and retries never create a second order. */
   const [idemKey] = useState(newIdempotencyKey);
@@ -1312,6 +1315,7 @@ export function BizReview() {
       nav(`/business/orders/${order.id}/confirmed`, { replace: true });
     } catch (e) {
       if (e.code === 'price_changed' && typeof e.details?.total === 'number') setServerTotal(e.details.total);
+      setBadAddress(ADDRESS_ERRORS.includes(e.code));
       setError(e.message);
       setPaying(false);
     }
@@ -1379,6 +1383,7 @@ export function BizReview() {
       </main>
       <Footer>
         <ApiErr error={error} />
+        {error && badAddress && <Link to="/business/delivery" className="btn-secondary">Change delivery address</Link>}
         <button className="btn" onClick={pay} disabled={paying || unavailable}><Icon name="lock" size={16} stroke={2} />{paying ? 'Processing…' : `Pay AED ${aed(payTotal)}`}</button>
       </Footer>
     </Screen>
@@ -1594,7 +1599,7 @@ function DayEditor({ order, day, set, signedIn }) {
   const [lines, setLines] = useState(day.lines.map(l => ({ ...l })));
   const [specials, setSpecials] = useState(day.specials.map(x => ({ ...x })));
   const [win, setWin] = useState(day.window);
-  const [contact, setContact] = useState({ building: day.delivery.building || '', office: day.delivery.office || '', contact: day.delivery.contact || '', mobile: day.delivery.mobile || '', notes: day.delivery.notes || '' });
+  const [contact, setContact] = useState({ building: day.delivery.building || '', office: day.delivery.office || '', area: day.delivery.area || '', contact: day.delivery.contact || '', mobile: day.delivery.mobile || '', notes: day.delivery.notes || '' });
   const [avail, setAvail] = useState({});
   const [saved, setSaved] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -1604,7 +1609,7 @@ function DayEditor({ order, day, set, signedIn }) {
   const sq = sum(specials);
   const boxes = sum(lines) + sq;
   const diff = people - boxes;
-  const contactChanged = ['building', 'office', 'contact', 'mobile', 'notes'].some(k => (contact[k] || '') !== (day.delivery[k] || ''));
+  const contactChanged = ['building', 'office', 'area', 'contact', 'mobile', 'notes'].some(k => (contact[k] || '') !== (day.delivery[k] || ''));
   const changed = people !== day.people || win !== day.window || contactChanged
     || JSON.stringify(lines.map(l => [l.recipeId, l.size, l.qty])) !== JSON.stringify(day.lines.map(l => [l.recipeId, l.size, l.qty]))
     || JSON.stringify(specials.map(x => [x.dietary, x.allergies, x.size || 'regular', x.qty])) !== JSON.stringify(day.specials.map(x => [x.dietary, x.allergies, x.size || 'regular', x.qty]));
@@ -1627,7 +1632,7 @@ function DayEditor({ order, day, set, signedIn }) {
     const res = await patch(base, {
       people, lines: kept, window: win,
       specials: specials.map(x => ({ dietary: x.dietary, allergies: x.allergies, qty: x.qty, size: x.size || 'regular' })),
-      ...(contactChanged ? { delivery: { building: contact.building.trim(), office: contact.office.trim(), contact: contact.contact.trim(), mobile: contact.mobile.trim(), notes: contact.notes.trim() } } : {})
+      ...(contactChanged ? { delivery: { building: contact.building.trim(), office: contact.office.trim(), area: contact.area, contact: contact.contact.trim(), mobile: contact.mobile.trim(), notes: contact.notes.trim() } } : {})
     });
     if (res.checkout) return goToPayment(res.checkout);   // the change costs more: pay the difference first
     set(s => putOrder(s, res));
@@ -1699,6 +1704,7 @@ function DayEditor({ order, day, set, signedIn }) {
           {open && (
             <section className="stack gap-12">
               <h2 className="h3">Location &amp; contact on the day</h2>
+              <AreaField id={`dar-${day.date}`} value={contact.area} invalid onChange={v => { setContact(c => ({ ...c, area: v })); setSaved(false); }} />
               {[['building', placeFields(order.orderType === 'family').building[0], 'Enter the building'], ['office', placeFields(order.orderType === 'family').office[0], 'Enter the apartment, office or unit'], ['contact', 'Contact person', 'Enter who will receive the delivery']].map(([k, label, msg]) => (
                 <div key={k} className="field"><label htmlFor={`d${k}-${day.date}`}>{label}</label>
                   <input id={`d${k}-${day.date}`} className={`input${!contact[k].trim() ? ' invalid' : ''}`} aria-invalid={!contact[k].trim()} value={contact[k]} onChange={e => { setContact(c => ({ ...c, [k]: e.target.value })); setSaved(false); }} />

@@ -1,6 +1,6 @@
 import { aed } from '../domain/discounts.js';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { get } from '../api.js';
 import { useStore } from '../state/store.jsx';
 import { ACTIVE_AREAS, SERVICE_AREAS, areaFor } from '../domain/standards.js';
@@ -26,6 +26,7 @@ const PATHS = {
   bolt: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
   busy: '<circle cx="13" cy="13" r="8"/><path d="M13 9v4l2.5 1.5M2 9h4M1 13h4M2 17h4"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+  tickCircle: '<circle cx="12" cy="12" r="9"/><path d="M8 12.3l2.8 2.8L16 9.5"/>',
   alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16v.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
@@ -94,6 +95,24 @@ export function Logo({ width = 122, to = '/' }) {
 }
 
 /** Back to the previous screen; on a screen opened from a link (nothing earlier in the app) go home instead. */
+/** Why nothing can be ordered with this profile: { title, text } from orderingUnavailable(). */
+export const UnavailableNote = ({ message }) => (
+  <div className="banner-warn" role="status">
+    <Icon name="info" size={22} stroke={1.8} color="var(--warn)" style={{ flex: 'none' }} />
+    <span className="stack" style={{ gap: 4 }}><b style={{ fontSize: 15, letterSpacing: '-.005em' }}>{message.title}</b><span>{message.text}</span></span>
+  </div>
+);
+/** Short confirmation on the Home screens after saving a profile that can't order yet (?saved=1). */
+export function ProfileSaved() {
+  const [params, setParams] = useSearchParams();
+  const show = params.get('saved') === '1';
+  useEffect(() => {
+    if (!show) return undefined;
+    const t = setTimeout(() => setParams(p => { p.delete('saved'); return p; }, { replace: true }), 6000);
+    return () => clearTimeout(t);
+  }, [show]); // eslint-disable-line react-hooks/exhaustive-deps
+  return show ? <div className="banner-ok" role="status"><Icon name="check" size={20} stroke={2} style={{ flex: 'none' }} /><span>Your profile has been saved.</span></div> : null;
+}
 export const goBack = nav => (window.history.state?.idx > 0 ? nav(-1) : nav('/', { replace: true }));
 
 export function IconButton({ icon, label, to, onClick }) {

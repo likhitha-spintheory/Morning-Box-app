@@ -6,7 +6,8 @@ import { COMPONENTS, portion, resolveBuild } from './library.js';
 import { recipeById } from './recipes.js';
 import {
   EATING_STYLES, PREFERENCES, DIETARY, ALLERGENS, CONTEXTS, DELIVERY_WINDOWS,
-  orderableDates, isoDate, cutoffFor, isBeforeCutoff, SIZE_ADJUSTMENT, PRICE_LEVELS, dubaiTodayIso, addDaysIso, dubaiIsoOf
+  orderableDates, isoDate, cutoffFor, isBeforeCutoff, SIZE_ADJUSTMENT, PRICE_LEVELS, dubaiTodayIso, addDaysIso, dubaiIsoOf,
+  glutenAllergyBlocked, glutenFreeBlocked, GLUTEN_ALLERGY_MESSAGE, NO_BREAKFASTS_MESSAGE
 } from './standards.js';
 import { priceLevel } from './recipes.js';
 
@@ -108,6 +109,19 @@ export const TYPE_UNAVAILABLE = 'No suitable breakfasts are currently available 
 export function typeAvailable(profile, preference, context = null) {
   const ctxs = context ? [context] : CONTEXTS.map(c => c.id);
   return ctxs.some(c => !!recommend(dayProfile(profile, preference), c).primary);
+}
+
+/**
+ * Client feedback 25 Dec 2026: why this customer can't order any breakfast at all ({ title, text }), or null when
+ * they can. True for a Gluten / Wheat allergy while no verified bakery makes it, and whenever dietary needs or
+ * allergies leave nothing for any of their breakfast types on any kind of morning.
+ * (The Gluten-Free dietary option keeps its own message and can't be saved: glutenFreeBlocked.)
+ */
+export function orderingUnavailable(profile) {
+  const { eatingStyle, preferences = [], dietary = [], allergies = [] } = profile || {};
+  if (glutenAllergyBlocked(allergies)) return GLUTEN_ALLERGY_MESSAGE;
+  if (!eatingStyle || !preferences.length || !(dietary.length + allergies.length) || glutenFreeBlocked(dietary)) return null;
+  return preferences.some(p => typeAvailable(profile, p)) ? null : NO_BREAKFASTS_MESSAGE;
 }
 
 /** Runs the deterministic engine for one morning (optionally for the breakfast type picked for it). */

@@ -28,6 +28,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 /* Prices are set by Morning Box in Admin. Use the last known prices straight away,
    then the server's current ones before the first screen renders (max 2.5 s). */
 const PRICE_CACHE = 'morningbox.pricing';
+applyAreas(['Meydan One', 'Sobha Hartland I', 'Meydan']);   // launch areas, until the ones set in Admin arrive
 try { const c = JSON.parse(localStorage.getItem(PRICE_CACHE) || 'null'); applyPricing(c?.pricing ?? c); applyDiscounts(c?.discounts); setLibrarySettings(c?.library); applyMenu(c?.menu); applyAreas(c?.areas); applyGlutenFree(c?.glutenFree); applySignIn(c?.signIn); } catch { /* storage blocked */ }
 const pricing = Promise.race([
   fetch('./api/config').then(r => r.json()).then(c => {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
-import { Icon, Logo, Ring } from '../components/ui.jsx';
+import { Icon, Logo, ProfileSaved, Ring } from '../components/ui.jsx';
 import { useStore } from '../state/store.jsx';
 import { get, track } from '../api.js';
 import { analyticsAllowed, openCookieSettings } from '../state/consent.js';
@@ -47,6 +47,8 @@ export default function Home() {
           </Link>
         </span>
       </header>
+
+      <div className="home-wide"><ProfileSaved /></div>
 
       {/* MB-DSN-001 §5/§8: editorial hero — headline, short line and the two entry paths beside a large photo (FLW §1). */}
       <section className="home-wide home-hero">

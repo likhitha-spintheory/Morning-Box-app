@@ -136,7 +136,7 @@ test('safety: adding an allergy puts booked mornings on hold; window-only edits 
   assert.equal(o.status, 201, JSON.stringify(o.body));
   const okWindow = await call('PATCH', `/orders/${o.body.id}/days/${dates[4]}`, { window: 'w3' }, u);
   assert.equal(okWindow.body.days[1].window, 'w3');
-  const allergic = { ...profile, allergies: ['egg', 'gluten', 'dairy'] };
+  const allergic = { ...profile, allergies: ['egg', 'dairy'] };
   const p = await call('PUT', '/me/profile', allergic, u);
   assert.equal(p.body.review.length, 2);
   const after = await call('GET', `/orders/${o.body.id}`, null, u);

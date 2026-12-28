@@ -8,7 +8,7 @@ process.env.WINDOW_CAPACITY = '30';
 const { createApp } = await import('../server/app.js');
 const { db } = await import('../server/db.js');
 const { orderableDates, isoDate } = await import('../src/domain/standards.js');
-const { recommendDay, stillOffered } = await import('../src/domain/app.js');
+const { recommendDay, stillOffered, orderingUnavailable } = await import('../src/domain/app.js');
 
 let server, base;
 before(async () => { server = createApp().listen(0); await new Promise(r => server.once('listening', r)); base = `http://127.0.0.1:${server.address().port}/api`; });
@@ -273,4 +273,34 @@ test('breakfast types are available exactly when a safe breakfast exists (dairy-
       }
     assert.equal(checked, 960);
   } finally { setLibrarySettings(before); }
+});
+
+/* Client feedback, 25 Dec 2026: Gluten / Wheat allergy — the profile is saved, ordering is not offered. */
+test('gluten / wheat allergy: the profile saves, ordering is refused until gluten-free is switched on in Admin', async () => {
+  const { applyGlutenFree } = await import('../src/domain/standards.js');
+  const u = await signIn('502220125');
+  const allergic = { ...savory, allergies: ['gluten'] };
+  assert.equal((await call('PUT', '/me/profile', allergic, u)).status, 200, 'the profile can be saved');
+  assert.match(orderingUnavailable(allergic).title, /^Gluten \/ Wheat options are not available yet$/);
+  assert.match(orderingUnavailable({ ...allergic, dietary: ['glutenFree'] }).title, /^Gluten \/ Wheat/);
+  assert.match(orderingUnavailable({ allergies: ['gluten'] }).title, /^Gluten \/ Wheat/, 'shown before the profile is complete');
+  const day = dayFor(dates[5], allergic);
+  const o = await call('POST', '/orders', { days: [day], address }, u);
+  assert.equal(o.status, 400); assert.equal(o.body.error, 'gluten_allergy_unavailable');
+  applyGlutenFree(true);
+  try { assert.equal(orderingUnavailable(allergic), null); } finally { applyGlutenFree(false); }
+});
+
+test('any dietary needs or allergies that leave no breakfast at all are told the same way; everyone else can order', async () => {
+  const { LIBRARY_SETTINGS } = await import('../src/domain/library.js');
+  const was = LIBRARY_SETTINGS.samples;
+  LIBRARY_SETTINGS.samples = false;   // as on the live menu
+  try {
+    const bakery = { ...savory, preferences: ['bakery'], allergies: ['dairy'] };
+    assert.match(orderingUnavailable(bakery).title, /^No suitable breakfasts/);
+    assert.equal(orderingUnavailable({ ...bakery, preferences: ['bakery', 'savory'] }), null, 'another breakfast type still fits');
+    assert.equal(orderingUnavailable(savory), null);
+    assert.equal(orderingUnavailable({ ...savory, allergies: ['sesame'] }), null);
+    assert.equal(orderingUnavailable(undefined), null);
+  } finally { LIBRARY_SETTINGS.samples = was; }
 });

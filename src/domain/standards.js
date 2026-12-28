@@ -268,6 +268,17 @@ export const GLUTEN_FREE = { available: false };
 export const applyGlutenFree = v => { if (typeof v === 'boolean') GLUTEN_FREE.available = v; };
 export const GLUTEN_FREE_MESSAGE = 'Gluten-free breakfasts are not yet available on the Morning Box menu. We’re working to introduce them soon. Please deselect Gluten-Free to continue with other breakfast options.';
 export const glutenFreeBlocked = (dietary = []) => !GLUTEN_FREE.available && dietary.includes('glutenFree');
+/* Client feedback 25 Dec 2026: a Gluten / Wheat allergy can be saved in the profile, but until the same switch is on
+   (verified partner bakery) nothing can be ordered with it. Client wording. */
+export const glutenAllergyBlocked = (allergies = []) => !GLUTEN_FREE.available && allergies.includes('gluten');
+export const GLUTEN_ALLERGY_MESSAGE = {
+  title: 'Gluten / Wheat options are not available yet',
+  text: 'You can still save this in your profile. At the moment, Morning Box does not have a verified bakery partner that can safely accommodate gluten / wheat allergies. We’ll let you know once suitable options become available.'
+};
+export const NO_BREAKFASTS_MESSAGE = {
+  title: 'No suitable breakfasts are available yet',
+  text: 'You can still save this in your profile. At the moment, nothing on our menu safely matches your dietary needs and allergies with the breakfast types you chose.'
+};
 /** The area to store for a delivery: the one asked for when it is active. With one active area, an address that names
     no area (from an app version before the Area field) is that area; an area that is not active is never accepted. */
 export const areaFor = requested => (ACTIVE_AREAS.includes(requested) ? requested : !requested && ACTIVE_AREAS.length === 1 ? ACTIVE_AREAS[0] : null);

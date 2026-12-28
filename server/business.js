@@ -8,7 +8,7 @@ import { startCheckout, registerCheckoutHandler, recordPayment, queueRefund, dem
 import { sendBusinessOrderEmail } from './mail.js';
 import { invoiceParties } from './invoice.js';
 import { invoicesOf, sellersView, issueAndEmailOrder, syncOrderInvoices } from './sellerInvoice.js';
-import { geoCheck } from './geo.js';
+import { geoCheck, geoCheckChange } from './geo.js';
 import { SUPPLIER, VAT_RATE } from './company.js';
 import { DELIVERY_WINDOWS, areaFor } from '../src/domain/standards.js';
 import { recipeById, describe } from '../src/domain/recipes.js';
@@ -264,7 +264,7 @@ function editBusinessDay(userId, orderId, date, body, payment = null) {
 registerCheckoutHandler('business_change', (userId, p, payment) => { editBusinessDay(userId, p.orderId, p.date, p.body, payment); return p.orderId; });
 
 /** Response: the order, or 202 { checkout } when the change costs more and must be paid first. */
-businessRouter.patch('/orders/:id/days/:date', geoCheck, (req, res, next) => {
+businessRouter.patch('/orders/:id/days/:date', geoCheckChange(req => parse(ownDay(own(req.userId, req.params.id), req.params.date).delivery)), (req, res, next) => {
   const r = editBusinessDay(req.userId, req.params.id, req.params.date, req.body);
   if (r.order) return res.json(serialize(r.order));
   const p = { orderId: req.params.id, date: req.params.date, body: req.body };

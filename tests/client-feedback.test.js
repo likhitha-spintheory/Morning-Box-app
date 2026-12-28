@@ -71,7 +71,7 @@ test('FLW-023: an address in another part of Dubai is refused even with Area = D
   const meydan = await call('POST', '/orders', { days: [day], address: { building: 'Azizi Riviera 46', unit: 'Apt 1203', area: 'DIFC', handover: 'reception' } }, t);
   assert.equal(meydan.status, 400);
   assert.equal(meydan.body.error, 'area_unavailable');
-  assert.equal(meydan.body.message, 'Sorry, Morning Box is currently available for delivery in DIFC only. More areas are coming soon!');
+  assert.equal(meydan.body.message, 'Sorry, Morning Box is currently available for delivery in DIFC only. Please choose a delivery address in one of these areas. More areas are coming soon!');
   const marina = await call('POST', '/address/check', { address: { building: 'Marina Gate 1, Dubai Marina', unit: '5', area: 'DIFC' } });
   assert.equal(marina.body.error, 'area_unavailable');
   const ok = await call('POST', '/address/check', { address: { building: 'Gate Village Building 3', unit: 'Level 2', area: 'DIFC' } });
