@@ -283,6 +283,7 @@ function privacy(v) {
         ['Marketing choices', 'Opt-in status, email engagement', 'Send offers you asked for', 'Consent', 'Until you opt out']
       ] } },
       { p: 'We collect most of this directly from you. We receive payment status from our payment provider and delivery status from the Partner Bakery or Delivery Partner delivering your order.' },
+      { p: 'Your phone’s location is optional. If you allow it, it is used only on your device, to tell you whether we deliver where you are. It is not sent to us or saved, and you can order without it.' },
       { h: '3. Allergy and dietary information' },
       { p: 'Allergy and dietary details can reveal information about your health, which is sensitive personal data under the PDPL. We therefore:' },
       { ul: [
@@ -297,7 +298,7 @@ function privacy(v) {
         ['Partner Bakery for your order', 'Order reference, items, relevant allergy and dietary notes, delivery window', 'Prepare and pack your order safely'],
         ['The Partner Bakery or Delivery Partner delivering your order', 'Delivery address and handover instructions, window; for business orders, the contact person named for the delivery', 'Deliver your order'],
         ['Payment provider (Stripe)', 'Amount, transaction data, data needed for fraud screening', 'Process payments and refunds'],
-        ['Technology providers: hosting (' + v.hosting + '), email and sign-in codes (Resend; Meta WhatsApp where mobile sign-in is offered), maps (Google Maps, to show your delivery location on order tracking)', 'Only what each service needs', 'Run the platform, under contracts that require confidentiality and security'],
+        ['Technology providers: hosting (' + v.hosting + '), email and sign-in codes (Resend; Meta WhatsApp where mobile sign-in is offered), maps (Google Maps, to check that your delivery address is in our delivery areas and show it on order tracking)', 'Only what each service needs', 'Run the platform, under contracts that require confidentiality and security'],
         ['Authorities, courts, professional advisers', 'What the law requires or a claim needs', 'Legal duties, food-safety investigations, defending legal rights'],
         ['A buyer or successor of the business', 'Data needed to continue the service', 'Business transfer, with you told in advance']
       ] } },

@@ -104,3 +104,11 @@ test('map service down: only an address naming its community is accepted', async
   assert.equal((await call('POST', '/address/check', { address: addr('Azizi Riviera 77') })).status, 200);
   down = false;
 });
+
+test('location hint: an approximate location near our areas is never called outside', async () => {
+  const { activeAreaAt, nearActiveArea } = await import('../src/domain/places.js');
+  assert.equal(activeAreaAt(25.18, 55.31), 'Sobha Hartland I');
+  assert.equal(activeAreaAt(51.5, -0.12), null); assert.equal(nearActiveArea(51.5, -0.12, 3000), false);
+  assert.equal(activeAreaAt(25.205, 55.31), null);
+  assert.equal(nearActiveArea(25.205, 55.31, 20), false); assert.equal(nearActiveArea(25.205, 55.31, 2000), true);
+});

@@ -1,23 +1,39 @@
 import { useEffect, useState } from 'react';
 import { Icon } from './ui.jsx';
-import { activeAreaAt } from '../domain/places.js';
+import { activeAreaAt, nearActiveArea } from '../domain/places.js';
+
+const inApp = () => typeof window !== 'undefined' && !!window.Capacitor?.isNativePlatform?.();
+/* The phone apps ask through the Capacitor plugin (one system question). App versions built before it was added can't
+   ask, so the button isn't shown there and the address is simply entered by hand. */
+const supported = () => (inApp() ? !!window.Capacitor.isPluginAvailable?.('Geolocation') : typeof navigator !== 'undefined' && !!navigator.geolocation);
+/** Already allowed by the customer? Never asks. */
+async function allowed() {
+  if (inApp()) {
+    const p = await (await import('@capacitor/geolocation')).Geolocation.checkPermissions();
+    return p.location === 'granted' || p.coarseLocation === 'granted';
+  }
+  return (await navigator.permissions?.query({ name: 'geolocation' }))?.state === 'granted';
+}
+async function position() {
+  if (inApp()) return (await (await import('@capacitor/geolocation')).Geolocation.getCurrentPosition({ timeout: 10000, maximumAge: 300000 })).coords;
+  return new Promise((ok, no) => navigator.geolocation.getCurrentPosition(p => ok(p.coords), no, { timeout: 8000, maximumAge: 300000 }));
+}
 
 /** Optional location hint on the Delivery steps (client, 28 Dec 2026). Information only: the delivery address decides
     whether we can deliver, never the phone's location, because breakfast can be ordered for someone else.
     The location is compared on the device; it is never sent or saved. Without permission nothing is blocked. */
 export default function LocationCheck({ onChoose }) {
-  /* The phone apps don't ask for the location permission, so there the address is simply entered by hand. */
-  const possible = typeof navigator !== 'undefined' && !!navigator.geolocation && !window.Capacitor?.isNativePlatform?.();
+  const possible = supported();
   const [at, setAt] = useState('idle');   // idle | checking | in | out | unknown
   const detect = () => {
     setAt('checking');
-    navigator.geolocation.getCurrentPosition(
-      ({ coords: c }) => setAt(activeAreaAt(c.latitude, c.longitude) ? 'in' : c.accuracy > 3000 ? 'unknown' : 'out'),
-      () => setAt('unknown'), { timeout: 8000, maximumAge: 300000 });
+    /* An approximate location near one of our areas is "unknown", never a wrong "not delivering here". */
+    position().then(c => setAt(activeAreaAt(c.latitude, c.longitude) ? 'in' : nearActiveArea(c.latitude, c.longitude, c.accuracy) ? 'unknown' : 'out'))
+      .catch(() => setAt('unknown'));
   };
   /* Already allowed: check straight away. Otherwise the customer is only asked if they tap the button. */
   useEffect(() => {
-    if (possible) navigator.permissions?.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted') detect(); }).catch(() => {});
+    if (possible) allowed().then(yes => { if (yes) detect(); }).catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!possible) return null;
   if (at === 'out') {

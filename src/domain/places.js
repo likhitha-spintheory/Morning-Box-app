@@ -45,6 +45,11 @@ const MARGIN = 0.003;
 export const inBounds = (id, lat, lng) => { const b = AREA_BOUNDS[id]; return !!b && lat >= b.south - MARGIN && lat <= b.north + MARGIN && lng >= b.west - MARGIN && lng <= b.east + MARGIN; };
 /** The active delivery area containing the point, or null (boundaries overlap, so inactive areas never hide an active one). */
 export const activeAreaAt = (lat, lng) => ACTIVE_AREAS.find(id => inBounds(id, lat, lng)) || null;
+/** Could a location this imprecise (accuracy in metres) really be inside an active area? */
+export const nearActiveArea = (lat, lng, accuracy = 0) => {
+  const d = (Number(accuracy) || 0) / 100000;   // about 100 km per degree in Dubai
+  return ACTIVE_AREAS.some(id => { const b = AREA_BOUNDS[id]; return !!b && lat >= b.south - MARGIN - d && lat <= b.north + MARGIN + d && lng >= b.west - MARGIN - d && lng <= b.east + MARGIN + d; });
+};
 
 const norm = s => ` ${String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim()} `;
 const has = (text, name) => text.includes(` ${name} `);
