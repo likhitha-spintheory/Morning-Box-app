@@ -61,6 +61,8 @@
 	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>Morning Box uses the camera only when you choose to take a photo for a problem report about your order.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Morning Box uses your location only to tell you whether we deliver where you are. It is checked on your phone and never sent to us or saved. You can order without it.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Morning Box uses your location only to tell you whether we deliver where you are. It is checked on your phone and never sent to us or saved. You can order without it.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
